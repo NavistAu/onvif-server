@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-06
+
+Major ONVIF Core, Profile S, WS-Discovery 1.0, authentication, and formal conformance release.
+
+### Added
+
+- **HTTP Digest & ONVIF Access Classes (ONVIF Core §5.9)**: `UserLevel` (`Anonymous`, `User`, `Operator`, `Administrator`), `OnvifUser`, `.user(username, password, level)` on `OnvifServerBuilder`, automatic HTTP Digest (`realm="ONVIF"`, `MD5`/`SHA-256`) alongside WS-Security `UsernameToken`, and per-operation `ter:NotAuthorized` (HTTP `401`) enforcement.
+- **Mutating Profile S Device operations**: `SetHostname`, `SetScopes`, `AddScopes`, `RemoveScopes`, `SetDiscoveryMode`, `SetSystemDateAndTime`, `SystemReboot`, `GetUsers` (omitting `tt:Password` per §8.5.10), `CreateUsers`, `SetUser`, and `DeleteUsers` on `DeviceService` / `DeviceServiceHandler`, plus read operations `GetServiceCapabilities`, `GetWsdlUrl`, `GetDiscoveryMode`, `GetNetworkProtocols`, `GetDNS`, and `GetNetworkDefaultGateway`.
+- **Mutating Profile S Media operations**: `CreateProfile`, `DeleteProfile`, `AddVideoSourceConfiguration`, `RemoveVideoSourceConfiguration`, `AddVideoEncoderConfiguration`, `RemoveVideoEncoderConfiguration`, `SetVideoEncoderConfiguration`, and `SetVideoSourceConfiguration` on `MediaService` / `MediaServiceHandler`, plus `GetProfile`, `GetServiceCapabilities`, `GetVideoSourceConfiguration*`, `GetVideoEncoderConfiguration*`, and `SetSynchronizationPoint`.
+- **Async Event Notifications & Long-Polling**: `OnvifEvent`, `EventService::subscribe()` broadcast channel, `EventService::synchronization_events()`, `PullMessages` `Timeout` long-polling + `<wsnt:NotificationMessage>` serialization, `GetServiceCapabilities`, `Renew` (`wsnt:RenewResponse`), and `SetSynchronizationPoint`.
+- **Imaging operations**: `GetServiceCapabilities`, `GetOptions`, and `SetImagingSettings`.
+- **Normative ONVIF Conformance & Formal Verification**: self-verifying Requirements Traceability Matrix (`conformance/rtm.toml`), official ONVIF WSDL + `onvif.xsd` `libxml2` (`xmllint`) oracle validating all 52 emitted operation responses across all 5 services (hard-gated in CI with `REQUIRE_XMLLINT=1`), Access Class lattice & PullPoint state-machine proofs (`tests/formal_invariants.rs`), and scheduled Kani bounded model checking (`.github/workflows/formal.yml`).
+
+### Fixed
+
+- **ONVIF SOAP 1.2 & Fault compliance**: enforce SOAP 1.2 exclusively (`VersionMismatch` + `Upgrade` on SOAP 1.1); emit standard SOAP 1.2 `<env:Code><env:Subcode>` (`ter:*`) fault hierarchies; align `PRE_AUTH` endpoints (`GetSystemDateAndTime`, `GetServices`, `GetCapabilities`, `GetServiceCapabilities`, `GetWsdlUrl`); register WS-Addressing understood headers.
+- **WS-Discovery 1.0**: advertise `onvif://www.onvif.org/Profile/Streaming`, `Network_Video_Transmitter`, and `<d:AppSequence>`; implement `Probe` `d:Types` + `d:Scopes` `MatchBy` (`rfc3986`/`strcmp0`/`uuid`) filtering, `Resolve`/`ResolveMatches`, multicast `Hello`/`Bye`, and random `0..500ms` backoff.
+- **Service XSD & wire fixes**: `GetServices` PTZ namespace (`ver20/ptz/wsdl`) & `IncludeCapability`, `GetCapabilities` category filtering (`ter:NoConfig`), POSIX `UTC0` TZ + `LocalDateTime`, conditional Media `<tt:PTZConfiguration>`, accurate multi-profile `UseCount`/`<tt:H264>`, PTZ `GetConfiguration` token parsing + mandatory `VelocityGenericSpace` + scoped move vector extraction, `ImagingSettings20` `<xs:sequence>` order & `f32` precision, `wsnt:UnsubscribeResponse` namespace, `?sub=<id>` routing via `wsa:To`, subscription expiration/eviction (`MAX_PULL_POINTS = 64`), and entity whitespace preservation in `extract_text_ns`.
+
 ## [0.1.1] - 2026-06-03
 
 A documentation + release-tooling release; no runtime behavior changes.

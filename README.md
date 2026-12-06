@@ -142,18 +142,19 @@ actually calls and add more as needed.
 
 ---
 
-## WS-Security
+## Authentication & Access Classes
 
-Call `.auth(username, password)` on the builder to enable WS-Security UsernameToken
-digest authentication. When enabled, every SOAP request must carry a valid
-`UsernameToken` header; requests without one receive a SOAP authentication fault.
+Call `.auth(username, password)` on the builder for a single `Administrator` account, or
+`.user(username, password, UserLevel)` to register multiple accounts with ONVIF Access Classes
+(`Anonymous`, `User`, `Operator`, `Administrator` per ONVIF Core Spec §5.9):
 
-`GetSystemDateAndTime` is automatically exempt from authentication, as required by
-the ONVIF specification (clients must retrieve device time before they can compute a
-valid digest).
-
-When `.auth()` is **not** called the server runs unauthenticated and all operations
-are accessible without credentials.
+- Both **WS-Security `UsernameToken` Digest** and **HTTP Digest (RFC 2617 / RFC 7616 `MD5` &
+  `SHA-256`, `realm="ONVIF"`)** are enabled automatically whenever at least one user is configured.
+- `PRE_AUTH` operations (`GetSystemDateAndTime`, `GetServices`, `GetCapabilities`,
+  `GetServiceCapabilities`, `GetWsdlUrl`) are automatically exempt from authentication.
+- Authenticated users whose `UserLevel` is below an operation's required class receive an ONVIF
+  `ter:NotAuthorized` SOAP fault with HTTP `401 Unauthorized`.
+- When neither `.auth()` nor `.user()` is called, the server runs unauthenticated.
 
 ---
 
@@ -162,12 +163,13 @@ are accessible without credentials.
 Enable the `discovery` feature and the server spawns a background UDP listener when
 `.run()` is called:
 
-1. Joins IPv4 multicast group `239.255.255.250` on port `3702`.
-2. Parses incoming datagrams; ignores anything that is not a well-formed WS-Discovery
-   `Probe` message.
-3. Responds with a `ProbeMatches` message embedding the device XAddr
-   (`http://<advertised_host>:<port>/onvif/device_service`) and a stable
-   EndpointReference UUID.
+1. Joins IPv4 multicast group `239.255.255.250` on port `3702` and sends multicast `Hello`
+   on startup (and `Bye` on shutdown).
+2. Parses incoming WS-Discovery `Probe` and `Resolve` messages, filtering `d:Types` QNames
+   and `d:Scopes` (`rfc3986`, `strcmp0`, `uuid` `MatchBy` rules) with random `0..500ms` backoff.
+3. Responds with `ProbeMatches` / `ResolveMatches` embedding the device XAddr
+   (`http://<advertised_host>:<port>/onvif/device_service`), `<d:AppSequence>`, Profile S
+   scopes (`onvif://www.onvif.org/Profile/Streaming`), and a stable EndpointReference UUID.
 
 Use `.discovery_uuid(uuid::Uuid)` on the builder to supply a fixed UUID so the
 device identity is stable across restarts. When not set, a random UUID-v4 is
@@ -176,6 +178,21 @@ generated at build time.
 The probe-parsing and probe-response helpers (`discovery_is_probe`,
 `discovery_build_probe_match`) are always compiled and available without the feature
 flag, which makes them usable in tests.
+
+---
+
+## Specification Conformance & Verification
+
+- **Official ONVIF WSDL/XSD Oracle** (`tests/conformance_suite.rs` + `conformance/rtm.toml`):
+  extracts the inline schemas from all 5 official ONVIF WSDLs (`devicemgmt.wsdl`, `media.wsdl`,
+  `ptz.wsdl`, `imaging.wsdl`, `events.wsdl`) with an offline XML catalog referencing the full
+  `wsdl/onvif.xsd`, and validates all 52 emitted operation responses via `xmllint` (hard-gated
+  in CI with `REQUIRE_XMLLINT=1`).
+- **Formal Protocol & Lattice Proofs** (`tests/formal_invariants.rs` + Kani harnesses):
+  exhaustively verifies the ONVIF Access Control lattice & fail-closed default, model-checks
+  the PullPoint subscription lifecycle (`Create`/`PullMessages`/`Renew`/`SetSynchronizationPoint`/
+  `Unsubscribe`/`MAX_PULL_POINTS` cap), and verifies WS-Discovery filter & XML escaping safety,
+  plus scheduled Kani bounded model checking.
 
 ---
 

@@ -15,4 +15,14 @@ pub trait ImagingService: Send + Sync + 'static {
         let _ = video_source_token;
         not_implemented()
     }
+
+    /// Updates imaging settings for a video source.
+    async fn set_imaging_settings(
+        &self,
+        video_source_token: String,
+        settings: ImagingSettings,
+    ) -> Result<(), OnvifError> {
+        let _ = (video_source_token, settings);
+        not_implemented()
+    }
 }

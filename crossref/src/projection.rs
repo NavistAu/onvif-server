@@ -433,7 +433,7 @@ mod tests {
         let expected_ns = [
             "http://www.onvif.org/ver10/device/wsdl",
             "http://www.onvif.org/ver10/media/wsdl",
-            "http://www.onvif.org/ver10/ptz/wsdl",
+            "http://www.onvif.org/ver20/ptz/wsdl",
             "http://www.onvif.org/ver20/imaging/wsdl",
             "http://www.onvif.org/ver10/events/wsdl",
         ];

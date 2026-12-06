@@ -146,8 +146,8 @@ async fn events_unsubscribe_known_subscription_returns_empty_response() {
         .expect("Unsubscribe failed");
     let xml = String::from_utf8(result.to_vec()).unwrap();
     assert!(
-        xml.contains("tev:UnsubscribeResponse"),
-        "response must contain tev:UnsubscribeResponse: {xml}"
+        xml.contains("wsnt:UnsubscribeResponse"),
+        "response must contain wsnt:UnsubscribeResponse: {xml}"
     );
 }
 
@@ -275,8 +275,8 @@ async fn events_unsubscribe_sub_id_in_wsa_header_succeeds() {
 
     let xml = String::from_utf8(result.to_vec()).unwrap();
     assert!(
-        xml.contains("tev:UnsubscribeResponse"),
-        "response must contain tev:UnsubscribeResponse: {xml}"
+        xml.contains("wsnt:UnsubscribeResponse"),
+        "response must contain wsnt:UnsubscribeResponse: {xml}"
     );
 }
 

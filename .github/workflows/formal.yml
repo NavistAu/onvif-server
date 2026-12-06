@@ -1,0 +1,26 @@
+name: Formal Verification (Kani)
+
+on:
+  schedule:
+    - cron: '0 3 * * 0'
+  workflow_dispatch:
+
+jobs:
+  kani:
+    name: Kani Bounded Model Checking
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout soap-server (path dependency)
+        uses: actions/checkout@v4
+        with:
+          repository: NavistAu/soap-server
+          token: ${{ secrets.NAVISTAU_READ_TOKEN }}
+          path: soap-server-dep
+      - name: Make soap-server available at ../soap-server
+        run: ln -s "${{ github.workspace }}/soap-server-dep" "${{ github.workspace }}/../soap-server"
+      - uses: model-checking/kani-github-action@v1
+        with:
+          args: --package onvif-server

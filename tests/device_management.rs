@@ -166,12 +166,12 @@ async fn device_get_services() {
         "Response must contain the handler's xaddr in tds:XAddr, got: {xml}"
     );
     assert!(
-        xml.contains("http://www.onvif.org/ver10/ptz/wsdl"),
-        "GetServices must advertise PTZ as ver10/ptz/wsdl (not ver20): {xml}"
+        xml.contains("http://www.onvif.org/ver20/ptz/wsdl"),
+        "GetServices must advertise PTZ as ver20/ptz/wsdl (matching wsdl/ptz.wsdl): {xml}"
     );
     assert!(
-        !xml.contains("http://www.onvif.org/ver20/ptz/wsdl"),
-        "GetServices must NOT advertise PTZ as ver20/ptz/wsdl: {xml}"
+        !xml.contains("http://www.onvif.org/ver10/ptz/wsdl"),
+        "GetServices must NOT advertise PTZ as legacy ver10/ptz/wsdl: {xml}"
     );
 }
 

@@ -1,6 +1,6 @@
 [package]
 name = "onvif-server"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 rust-version = "1.85.1"
 authors = ["Joshua Hogendorn", "NavistAu"]
@@ -38,8 +38,8 @@ discovery = ["socket2"]
 # is used for local/workspace builds. The version is a caret minimum (>=0.1.0, <0.2.0),
 # so a published onvif-server resolves to the latest 0.1.x of soap-server on crates.io.
 # Publish order: soap-server must be on crates.io before this crate.
-soap-server = { version = "0.1.0", path = "../soap-server" }
-tokio = { version = "1", features = ["rt", "net", "sync"] }
+soap-server = { version = "0.2.0", path = "../soap-server" }
+tokio = { version = "1", features = ["rt", "net", "sync", "time"] }
 axum = "0.8"
 async-trait = "0.1"
 thiserror = "2"
@@ -52,9 +52,12 @@ socket2 = { version = "0.5", features = ["all"], optional = true }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["full", "test-util"] }
-soap-server = { version = "0.1.0", path = "../soap-server" }
+soap-server = { version = "0.2.0", path = "../soap-server" }
 axum-test = "20"
 async-trait = "0.1"
 
 [workspace]
 members = ["crossref"]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(kani)'] }

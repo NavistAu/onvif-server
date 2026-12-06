@@ -91,6 +91,7 @@
 //! onvif-server = { version = "0.1", features = ["discovery"] }
 //! ```
 
+pub mod auth;
 mod constants;
 pub mod discovery;
 mod error;
@@ -100,6 +101,7 @@ pub mod service;
 pub mod traits;
 mod wsdl_loader;
 
+pub use auth::{OnvifUser, UserLevel};
 pub use constants::*;
 pub use error::OnvifError;
 pub use generated::{
@@ -115,6 +117,7 @@ pub use service::media::MediaServiceHandler;
 pub use service::ptz::PTZServiceHandler;
 pub use soap_server::WsdlError;
 pub use soap_server::WsdlLoader;
+pub use traits::events::OnvifEvent;
 pub use traits::{DeviceService, EventService, ImagingService, MediaService, PTZService};
 pub use wsdl_loader::EmbeddedWsdlLoader;
 
