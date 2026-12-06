@@ -190,7 +190,10 @@ impl OnvifServer {
                 .understood_header("http://www.w3.org/2005/08/addressing", "ReplyTo")
                 .understood_header("http://schemas.xmlsoap.org/ws/2004/08/addressing", "Action")
                 .understood_header("http://schemas.xmlsoap.org/ws/2004/08/addressing", "To")
-                .understood_header("http://schemas.xmlsoap.org/ws/2004/08/addressing", "MessageID")
+                .understood_header(
+                    "http://schemas.xmlsoap.org/ws/2004/08/addressing",
+                    "MessageID",
+                )
                 .default_handler($handler)
                 .auth_bypass($bypass_iter);
 
@@ -336,12 +339,9 @@ impl OnvifServer {
                     .collect(),
             };
             tokio::spawn(async move {
-                if let Err(e) = crate::discovery::run_discovery_with_config(
-                    xaddr_for_disc,
-                    disc_uuid,
-                    scopes,
-                )
-                .await
+                if let Err(e) =
+                    crate::discovery::run_discovery_with_config(xaddr_for_disc, disc_uuid, scopes)
+                        .await
                 {
                     eprintln!("[discovery] task exited: {e}");
                 }

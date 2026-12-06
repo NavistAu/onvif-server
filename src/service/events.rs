@@ -67,7 +67,9 @@ impl SoapHandler for EventServiceHandler {
                 self.handle_create_pull_point_subscription(&body).await
             }
             "PullMessages" => self.handle_pull_messages(&body, headers).await,
-            "SetSynchronizationPoint" => self.handle_set_synchronization_point(&body, headers).await,
+            "SetSynchronizationPoint" => {
+                self.handle_set_synchronization_point(&body, headers).await
+            }
             "Renew" => self.handle_renew(&body, headers).await,
             "Unsubscribe" => self.handle_unsubscribe(&body, headers).await,
             _ => Err(OnvifError::ActionNotSupported.into_soap_fault()),

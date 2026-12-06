@@ -289,9 +289,18 @@ async fn media_profiles_conditional_ptz_and_h264_and_get_profile() {
         .await;
     resp.assert_status_ok();
     let xml = resp.text();
-    assert!(!xml.contains("PTZConfiguration"), "PTZ must be omitted when no PTZ service registered: {xml}");
-    assert!(xml.contains("<tt:H264>"), "H264 config must be present: {xml}");
-    assert!(xml.contains("<tt:UseCount>2</tt:UseCount>"), "UseCount must reflect 2 profiles sharing vs0: {xml}");
+    assert!(
+        !xml.contains("PTZConfiguration"),
+        "PTZ must be omitted when no PTZ service registered: {xml}"
+    );
+    assert!(
+        xml.contains("<tt:H264>"),
+        "H264 config must be present: {xml}"
+    );
+    assert!(
+        xml.contains("<tt:UseCount>2</tt:UseCount>"),
+        "UseCount must reflect 2 profiles sharing vs0: {xml}"
+    );
 
     // GetProfile(sub)
     let p_resp = server
@@ -327,7 +336,10 @@ async fn ptz_get_configuration_uses_ptz_configuration_token_and_ignores_speed_in
     );
     let cfg_xml = String::from_utf8(handler.handle(cfg_req).await.unwrap().to_vec()).unwrap();
     assert!(cfg_xml.contains("VelocityGenericSpace"), "got: {cfg_xml}");
-    assert!(cfg_xml.contains("DefaultRelativePanTiltTranslationSpace"), "got: {cfg_xml}");
+    assert!(
+        cfg_xml.contains("DefaultRelativePanTiltTranslationSpace"),
+        "got: {cfg_xml}"
+    );
 
     // RelativeMove with zoom-only Translation + PanTilt in Speed must NOT move PanTilt!
     let rel_req = Bytes::from_static(
@@ -338,7 +350,10 @@ async fn ptz_get_configuration_uses_ptz_configuration_token_and_ignores_speed_in
         </tptz:RelativeMove>"#,
     );
     handler.handle(rel_req).await.unwrap();
-    assert_eq!(*cam.last_relative_move.lock().unwrap(), Some((0.0, 0.0, 0.5)));
+    assert_eq!(
+        *cam.last_relative_move.lock().unwrap(),
+        Some((0.0, 0.0, 0.5))
+    );
 }
 
 #[tokio::test]
@@ -371,8 +386,10 @@ async fn imaging_sequence_order_and_float_precision_and_options() {
 #[tokio::test]
 async fn events_renew_and_wsnt_unsubscribe_and_sync_point() {
     let cam = TestCam::default();
-    let handler =
-        onvif_server::EventServiceHandler::new(Arc::new(cam), "http://192.168.1.50:8080/onvif/events_service");
+    let handler = onvif_server::EventServiceHandler::new(
+        Arc::new(cam),
+        "http://192.168.1.50:8080/onvif/events_service",
+    );
 
     let create = handler
         .handle(Bytes::from_static(
@@ -444,7 +461,11 @@ fn discovery_probe_filtering_and_profile_s_scope_and_app_sequence() {
         .collect();
 
     // ProbeMatches includes Profile/Streaming, Network_Video_Transmitter, and AppSequence
-    let pm = build_probe_match("urn:uuid:req-1", "http://10.0.0.5:8080/onvif/device_service", dev_uuid);
+    let pm = build_probe_match(
+        "urn:uuid:req-1",
+        "http://10.0.0.5:8080/onvif/device_service",
+        dev_uuid,
+    );
     assert!(pm.contains("onvif://www.onvif.org/Profile/Streaming"));
     assert!(pm.contains("onvif://www.onvif.org/type/Network_Video_Transmitter"));
     assert!(pm.contains("<d:AppSequence"));
@@ -461,7 +482,13 @@ fn discovery_probe_filtering_and_profile_s_scope_and_app_sequence() {
     assert!(probe_matches_device(&parsed2, &scopes));
 
     // Hello / Bye / Resolve builders & parser
-    let hello = build_hello("http://10.0.0.5:8080/onvif/device_service", dev_uuid, &scopes, 42, 1);
+    let hello = build_hello(
+        "http://10.0.0.5:8080/onvif/device_service",
+        dev_uuid,
+        &scopes,
+        42,
+        1,
+    );
     assert!(hello.contains("<d:Hello>") && hello.contains("Profile/Streaming"));
     let bye = build_bye(dev_uuid, 42, 2);
     assert!(bye.contains("<d:Bye>") && bye.contains(&dev_uuid.to_string()));
@@ -720,7 +747,9 @@ async fn device_mutating_profile_s_operations() {
         ))
         .await
         .unwrap();
-    assert!(std::str::from_utf8(&r).unwrap().contains("SetHostnameResponse"));
+    assert!(std::str::from_utf8(&r)
+        .unwrap()
+        .contains("SetHostnameResponse"));
     assert_eq!(*dev.hostname.lock().unwrap(), "cam-01");
 
     // SetScopes / AddScopes / RemoveScopes
@@ -762,9 +791,18 @@ async fn device_mutating_profile_s_operations() {
         .await
         .unwrap();
     let gu_str = std::str::from_utf8(&gu).unwrap();
-    assert!(gu_str.contains("<tt:Username>alice</tt:Username>"), "{gu_str}");
-    assert!(gu_str.contains("<tt:UserLevel>Operator</tt:UserLevel>"), "{gu_str}");
-    assert!(!gu_str.contains("supersecret"), "GetUsers must not leak passwords");
+    assert!(
+        gu_str.contains("<tt:Username>alice</tt:Username>"),
+        "{gu_str}"
+    );
+    assert!(
+        gu_str.contains("<tt:UserLevel>Operator</tt:UserLevel>"),
+        "{gu_str}"
+    );
+    assert!(
+        !gu_str.contains("supersecret"),
+        "GetUsers must not leak passwords"
+    );
 
     handler
         .handle(Bytes::from_static(
@@ -878,7 +916,10 @@ async fn media_mutating_profile_s_operations() {
         .unwrap();
     let created_s = std::str::from_utf8(&created).unwrap();
     assert!(created_s.contains(r#"token="rec_1""#), "{created_s}");
-    assert!(created_s.contains("<tt:Name>Recording</tt:Name>"), "{created_s}");
+    assert!(
+        created_s.contains("<tt:Name>Recording</tt:Name>"),
+        "{created_s}"
+    );
 
     handler
         .handle(Bytes::from_static(
@@ -1014,9 +1055,18 @@ async fn events_long_polling_and_synchronization_point_deliver_notifications() {
         .await
         .unwrap();
     let pull1_xml = std::str::from_utf8(&pull1).unwrap();
-    assert!(pull1_xml.contains("<wsnt:NotificationMessage>"), "{pull1_xml}");
-    assert!(pull1_xml.contains(r#"PropertyOperation="Initialized""#), "{pull1_xml}");
-    assert!(pull1_xml.contains(r#"Name="IsMotion" Value="false""#), "{pull1_xml}");
+    assert!(
+        pull1_xml.contains("<wsnt:NotificationMessage>"),
+        "{pull1_xml}"
+    );
+    assert!(
+        pull1_xml.contains(r#"PropertyOperation="Initialized""#),
+        "{pull1_xml}"
+    );
+    assert!(
+        pull1_xml.contains(r#"Name="IsMotion" Value="false""#),
+        "{pull1_xml}"
+    );
 
     // 3. Long-poll PullMessages wakes up immediately when a live event is published
     let h_clone = Arc::clone(&handler);
@@ -1044,6 +1094,12 @@ async fn events_long_polling_and_synchronization_point_deliver_notifications() {
 
     let pull2 = pull_task.await.unwrap();
     let pull2_xml = std::str::from_utf8(&pull2).unwrap();
-    assert!(pull2_xml.contains(r#"PropertyOperation="Changed""#), "{pull2_xml}");
-    assert!(pull2_xml.contains(r#"Name="IsMotion" Value="true""#), "{pull2_xml}");
+    assert!(
+        pull2_xml.contains(r#"PropertyOperation="Changed""#),
+        "{pull2_xml}"
+    );
+    assert!(
+        pull2_xml.contains(r#"Name="IsMotion" Value="true""#),
+        "{pull2_xml}"
+    );
 }

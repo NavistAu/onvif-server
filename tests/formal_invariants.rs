@@ -208,7 +208,10 @@ async fn theorem_pull_point_subscription_state_machine_and_cap() {
                     .expect("pull on active sub");
                 let xml = std::str::from_utf8(&r).unwrap();
                 let delivered = xml.matches("<wsnt:NotificationMessage>").count();
-                assert!(delivered <= 5, "MessageLimit violated: delivered {delivered}");
+                assert!(
+                    delivered <= 5,
+                    "MessageLimit violated: delivered {delivered}"
+                );
                 let pending = expected_sync.entry(id).or_insert(0);
                 *pending = pending.saturating_sub(delivered);
             }
@@ -303,7 +306,10 @@ async fn theorem_pull_point_subscription_state_machine_and_cap() {
             br#"<tev:CreatePullPointSubscription xmlns:tev="http://www.onvif.org/ver10/events/wsdl"/>"#,
         ))
         .await;
-    assert!(overflow.is_err(), "65th concurrent PullPoint must be rejected");
+    assert!(
+        overflow.is_err(),
+        "65th concurrent PullPoint must be rejected"
+    );
 }
 
 #[test]
@@ -319,12 +325,22 @@ fn theorem_ws_discovery_xml_safety_and_filter_invariants() {
         build_probe_match("urn:uuid:1<&>\"", adversarial_xaddr, uuid),
         build_hello(adversarial_xaddr, uuid, &adversarial_scopes, 1, 1),
         build_bye(uuid, 1, 2),
-        build_resolve_match("urn:uuid:2<&>", adversarial_xaddr, uuid, &adversarial_scopes, 1, 3),
+        build_resolve_match(
+            "urn:uuid:2<&>",
+            adversarial_xaddr,
+            uuid,
+            &adversarial_scopes,
+            1,
+            3,
+        ),
     ] {
         let mut reader = quick_xml::NsReader::from_str(&xml);
         let mut depth = 0usize;
         loop {
-            match reader.read_resolved_event().expect("well-formed discovery XML") {
+            match reader
+                .read_resolved_event()
+                .expect("well-formed discovery XML")
+            {
                 (_, quick_xml::events::Event::Start(_)) => depth += 1,
                 (_, quick_xml::events::Event::End(_)) => depth -= 1,
                 (_, quick_xml::events::Event::Eof) => break,

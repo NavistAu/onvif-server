@@ -11,9 +11,7 @@ use crate::constants::{
     VIDEO_ENCODER_TOKEN,
 };
 use crate::error::OnvifError;
-use crate::generated::types::{
-    MediaProfile, VideoEncoderConfiguration, VideoSourceConfiguration,
-};
+use crate::generated::types::{MediaProfile, VideoEncoderConfiguration, VideoSourceConfiguration};
 use crate::service::xml_util::extract_text_ns;
 use crate::traits::MediaService;
 
@@ -185,13 +183,7 @@ fn format_video_encoder_config_inner(
         bitrate = p.bitrate,
         h264_block = h264_block,
     ))
-    .map(|inner| {
-        format!(
-            "token=\"{}\">\n{}",
-            escape_attr(enc_token),
-            inner
-        )
-    })
+    .map(|inner| format!("token=\"{}\">\n{}", escape_attr(enc_token), inner))
 }
 
 fn format_profile_element(
@@ -259,7 +251,9 @@ impl MediaServiceHandler {
         let profiles = self.svc.profiles();
         let mut source_use_counts: HashMap<&str, usize> = HashMap::new();
         for p in &profiles {
-            *source_use_counts.entry(p.video_source_token.as_str()).or_insert(0) += 1;
+            *source_use_counts
+                .entry(p.video_source_token.as_str())
+                .or_insert(0) += 1;
         }
         let mut profile_blocks = String::new();
         for idx in 0..profiles.len() {
@@ -287,7 +281,9 @@ impl MediaServiceHandler {
             .ok_or_else(|| OnvifError::NoProfile(profile_token).into_soap_fault())?;
         let mut source_use_counts: HashMap<&str, usize> = HashMap::new();
         for p in &profiles {
-            *source_use_counts.entry(p.video_source_token.as_str()).or_insert(0) += 1;
+            *source_use_counts
+                .entry(p.video_source_token.as_str())
+                .or_insert(0) += 1;
         }
         let block = format_profile_element(
             "trt:Profile",
@@ -448,7 +444,10 @@ impl MediaServiceHandler {
         Ok(Bytes::from(xml))
     }
 
-    async fn handle_get_video_source_configuration(&self, body: &Bytes) -> Result<Bytes, SoapFault> {
+    async fn handle_get_video_source_configuration(
+        &self,
+        body: &Bytes,
+    ) -> Result<Bytes, SoapFault> {
         let token = extract_text_element(body, "ConfigurationToken")?;
         let profiles = self.svc.profiles();
         let matching: Vec<&MediaProfile> = profiles
@@ -524,7 +523,10 @@ impl MediaServiceHandler {
         Ok(Bytes::from(xml))
     }
 
-    async fn handle_get_video_encoder_configuration(&self, body: &Bytes) -> Result<Bytes, SoapFault> {
+    async fn handle_get_video_encoder_configuration(
+        &self,
+        body: &Bytes,
+    ) -> Result<Bytes, SoapFault> {
         let token = extract_text_element(body, "ConfigurationToken")?;
         let profiles = self.svc.profiles();
         for (idx, p) in profiles.iter().enumerate() {
@@ -612,7 +614,10 @@ impl MediaServiceHandler {
         ))
     }
 
-    async fn handle_add_video_source_configuration(&self, body: &Bytes) -> Result<Bytes, SoapFault> {
+    async fn handle_add_video_source_configuration(
+        &self,
+        body: &Bytes,
+    ) -> Result<Bytes, SoapFault> {
         let profile_token = extract_text_element(body, "ProfileToken")?;
         let config_token = extract_text_element(body, "ConfigurationToken")?;
         if profile_token.is_empty() || config_token.is_empty() {
@@ -689,8 +694,9 @@ impl MediaServiceHandler {
         &self,
         body: &Bytes,
     ) -> Result<Bytes, SoapFault> {
-        let token = extract_element_attr(body, "Configuration", "token")?
-            .ok_or_else(|| OnvifError::InvalidArgs("Missing Configuration/@token".into()).into_soap_fault())?;
+        let token = extract_element_attr(body, "Configuration", "token")?.ok_or_else(|| {
+            OnvifError::InvalidArgs("Missing Configuration/@token".into()).into_soap_fault()
+        })?;
         let name = extract_text_element(body, "Name")?;
         let encoding = extract_text_element(body, "Encoding")?;
         if !matches!(encoding.as_str(), "JPEG" | "MPEG4" | "H264") {
@@ -736,8 +742,9 @@ impl MediaServiceHandler {
         &self,
         body: &Bytes,
     ) -> Result<Bytes, SoapFault> {
-        let token = extract_element_attr(body, "Configuration", "token")?
-            .ok_or_else(|| OnvifError::InvalidArgs("Missing Configuration/@token".into()).into_soap_fault())?;
+        let token = extract_element_attr(body, "Configuration", "token")?.ok_or_else(|| {
+            OnvifError::InvalidArgs("Missing Configuration/@token".into()).into_soap_fault()
+        })?;
         let name = extract_text_element(body, "Name")?;
         let source_token = extract_text_element(body, "SourceToken")?;
         let bounds_x: i32 = extract_element_attr(body, "Bounds", "x")?
@@ -748,10 +755,14 @@ impl MediaServiceHandler {
             .unwrap_or(0);
         let bounds_width: i32 = extract_element_attr(body, "Bounds", "width")?
             .and_then(|s| s.parse().ok())
-            .ok_or_else(|| OnvifError::InvalidArgs("Missing Bounds/@width".into()).into_soap_fault())?;
+            .ok_or_else(|| {
+                OnvifError::InvalidArgs("Missing Bounds/@width".into()).into_soap_fault()
+            })?;
         let bounds_height: i32 = extract_element_attr(body, "Bounds", "height")?
             .and_then(|s| s.parse().ok())
-            .ok_or_else(|| OnvifError::InvalidArgs("Missing Bounds/@height".into()).into_soap_fault())?;
+            .ok_or_else(|| {
+                OnvifError::InvalidArgs("Missing Bounds/@height".into()).into_soap_fault()
+            })?;
         let force_raw = extract_text_element(body, "ForcePersistence")?;
         let force_persistence = matches!(force_raw.as_str(), "true" | "1");
 
@@ -789,8 +800,9 @@ fn extract_element_attr(
                 let ln = e.local_name();
                 if std::str::from_utf8(ln.as_ref()).ok() == Some(elem_local) {
                     for attr_res in e.attributes() {
-                        let attr = attr_res
-                            .map_err(|e| OnvifError::InvalidArgs(format!("{e}")).into_soap_fault())?;
+                        let attr = attr_res.map_err(|e| {
+                            OnvifError::InvalidArgs(format!("{e}")).into_soap_fault()
+                        })?;
                         if std::str::from_utf8(attr.key.local_name().as_ref()).ok()
                             == Some(attr_local)
                         {

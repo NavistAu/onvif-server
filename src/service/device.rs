@@ -135,7 +135,8 @@ impl DeviceServiceHandler {
 
     async fn handle_get_capabilities(&self, body: &Bytes) -> Result<Bytes, SoapFault> {
         // Parse optional repeated <tds:Category> elements (CapabilityCategory enum).
-        let categories = extract_all_texts_ns(body, "Category", &[ONVIF_DEVICE_NS, ONVIF_SCHEMA_NS])?;
+        let categories =
+            extract_all_texts_ns(body, "Category", &[ONVIF_DEVICE_NS, ONVIF_SCHEMA_NS])?;
         let mut include_all = categories.is_empty();
         let mut want_device = false;
         let mut want_events = false;
@@ -524,7 +525,10 @@ impl DeviceServiceHandler {
             .map_err(|e| e.into_soap_fault())?;
         let mut items = String::new();
         for s in &removed {
-            items.push_str(&format!("  <tds:ScopeItem>{}</tds:ScopeItem>\n", escape_text(s)));
+            items.push_str(&format!(
+                "  <tds:ScopeItem>{}</tds:ScopeItem>\n",
+                escape_text(s)
+            ));
         }
         let xml = format!(
             "<tds:RemoveScopesResponse xmlns:tds=\"http://www.onvif.org/ver10/device/wsdl\">\n{items}</tds:RemoveScopesResponse>"
@@ -541,10 +545,10 @@ impl DeviceServiceHandler {
             "Discoverable" => true,
             "NonDiscoverable" => false,
             _ => {
-                return Err(OnvifError::InvalidArgs(format!(
-                    "Invalid DiscoveryMode '{mode}'"
-                ))
-                .into_soap_fault());
+                return Err(
+                    OnvifError::InvalidArgs(format!("Invalid DiscoveryMode '{mode}'"))
+                        .into_soap_fault(),
+                );
             }
         };
         self.svc
@@ -557,13 +561,12 @@ impl DeviceServiceHandler {
     }
 
     async fn handle_set_system_date_and_time(&self, body: &Bytes) -> Result<Bytes, SoapFault> {
-        let dt_type =
-            extract_text_ns(body, "DateTimeType", &[ONVIF_DEVICE_NS, ONVIF_SCHEMA_NS])?;
+        let dt_type = extract_text_ns(body, "DateTimeType", &[ONVIF_DEVICE_NS, ONVIF_SCHEMA_NS])?;
         if dt_type != "Manual" && dt_type != "NTP" {
-            return Err(OnvifError::InvalidArgs(format!(
-                "Invalid DateTimeType '{dt_type}'"
-            ))
-            .into_soap_fault());
+            return Err(
+                OnvifError::InvalidArgs(format!("Invalid DateTimeType '{dt_type}'"))
+                    .into_soap_fault(),
+            );
         }
         let dst_raw =
             extract_text_ns(body, "DaylightSavings", &[ONVIF_DEVICE_NS, ONVIF_SCHEMA_NS])?;

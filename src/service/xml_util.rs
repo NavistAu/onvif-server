@@ -54,10 +54,9 @@ pub fn extract_all_texts_ns(
     let mut accumulated = String::new();
 
     loop {
-        match reader
-            .read_resolved_event()
-            .map_err(|e| OnvifError::InvalidArgs(format!("XML parse error: {e}")).into_soap_fault())?
-        {
+        match reader.read_resolved_event().map_err(|e| {
+            OnvifError::InvalidArgs(format!("XML parse error: {e}")).into_soap_fault()
+        })? {
             (ns, Event::Start(e)) => {
                 if target_depth > 0 {
                     target_depth += 1;

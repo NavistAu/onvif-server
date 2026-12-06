@@ -92,8 +92,7 @@ pub const FIXTURE_SCOPES: &[&str] = &[
 /// type-scope). This is a distinct concern from `GetScopes` (`FIXTURE_SCOPES`): the
 /// ProbeMatch advertises the device TYPE for discovery filtering, not the full
 /// configured scope list. The `discovery_probe_match` scenario asserts this set.
-pub const FIXTURE_DISCOVERY_SCOPES: &[&str] =
-    onvif_server::discovery::DEFAULT_DISCOVERY_SCOPES;
+pub const FIXTURE_DISCOVERY_SCOPES: &[&str] = onvif_server::discovery::DEFAULT_DISCOVERY_SCOPES;
 
 // ---------------------------------------------------------------------------
 // ControlledCamera

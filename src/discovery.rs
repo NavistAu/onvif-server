@@ -357,9 +357,9 @@ pub fn probe_matches_device(probe: &ParsedProbe, device_scopes: &[String]) -> bo
     }
 
     for req_scope in &probe.scopes {
-        let matched = device_scopes.iter().any(|dev_scope| {
-            scope_matches(req_scope, dev_scope, &probe.match_by)
-        });
+        let matched = device_scopes
+            .iter()
+            .any(|dev_scope| scope_matches(req_scope, dev_scope, &probe.match_by));
         if !matched {
             return false;
         }

@@ -53,15 +53,12 @@ impl OnvifError {
     pub fn into_soap_fault(self) -> SoapFault {
         match self {
             OnvifError::NotImplemented | OnvifError::ActionNotSupported => {
-                SoapFault::receiver("Action not supported")
-                    .with_subcode(ter("ActionNotSupported"))
+                SoapFault::receiver("Action not supported").with_subcode(ter("ActionNotSupported"))
             }
             OnvifError::InvalidArgument(msg) => {
                 SoapFault::sender(msg).with_subcode(ter("InvalidArgVal"))
             }
-            OnvifError::InvalidArgs(msg) => {
-                SoapFault::sender(msg).with_subcode(ter("InvalidArgs"))
-            }
+            OnvifError::InvalidArgs(msg) => SoapFault::sender(msg).with_subcode(ter("InvalidArgs")),
             OnvifError::NotAuthorized => SoapFault::sender("Not authorized")
                 .with_subcode(ter("NotAuthorized"))
                 .with_http_status(401),

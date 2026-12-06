@@ -1,8 +1,6 @@
 use crate::constants::{PROFILE_TOKEN, VIDEO_SOURCE_TOKEN};
 use crate::error::{not_implemented, OnvifError};
-use crate::generated::types::{
-    MediaProfile, VideoEncoderConfiguration, VideoSourceConfiguration,
-};
+use crate::generated::types::{MediaProfile, VideoEncoderConfiguration, VideoSourceConfiguration};
 use async_trait::async_trait;
 
 /// ONVIF Media Service (Profile S).

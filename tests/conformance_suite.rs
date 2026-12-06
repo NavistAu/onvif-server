@@ -49,10 +49,8 @@ struct OnvifSchemaOracle {
 impl OnvifSchemaOracle {
     fn new() -> Self {
         let wsdl_dir = manifest_dir().join("wsdl");
-        let work_dir = std::env::temp_dir().join(format!(
-            "onvif_conformance_oracle_{}",
-            std::process::id()
-        ));
+        let work_dir =
+            std::env::temp_dir().join(format!("onvif_conformance_oracle_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&work_dir);
         std::fs::create_dir_all(&work_dir).expect("create oracle temp dir");
 
@@ -98,16 +96,16 @@ impl OnvifSchemaOracle {
                 .find("<xs:schema")
                 .expect("inline <xs:schema> start");
             let end_tag = "</xs:schema>";
-            let end = wsdl_text
-                .rfind(end_tag)
-                .expect("inline </xs:schema> end")
-                + end_tag.len();
+            let end = wsdl_text.rfind(end_tag).expect("inline </xs:schema> end") + end_tag.len();
             let mut schema_xml = wsdl_text[start..end].to_string();
             // Copy namespace declarations from <wsdl:definitions ...> onto <xs:schema ...>
             // so prefixes declared on the outer WSDL root (like xmlns:trt, xmlns:tptz, etc.)
             // remain in scope when validating the standalone extracted XSD.
             let defs_start = wsdl_text.find("<wsdl:definitions").unwrap_or(0);
-            let defs_end = wsdl_text[defs_start..].find('>').map(|i| defs_start + i).unwrap_or(0);
+            let defs_end = wsdl_text[defs_start..]
+                .find('>')
+                .map(|i| defs_start + i)
+                .unwrap_or(0);
             let defs_header = &wsdl_text[defs_start..defs_end];
             let schema_open_end = schema_xml.find('>').unwrap();
             let schema_open = schema_xml[..schema_open_end].to_string();
@@ -287,7 +285,12 @@ impl PTZService for FullCam {
             name: "Home".into(),
         }])
     }
-    async fn set_preset(&self, _: &str, _: Option<&str>, _: Option<&str>) -> Result<String, OnvifError> {
+    async fn set_preset(
+        &self,
+        _: &str,
+        _: Option<&str>,
+        _: Option<&str>,
+    ) -> Result<String, OnvifError> {
         Ok("preset_2".into())
     }
 }
@@ -380,7 +383,10 @@ async fn onvif_normative_rtm_and_official_wsdl_xsd_oracle() {
     // CORE-AUTH-01: PRE_AUTH ops succeed without credentials
     for (op, body_inner) in [
         ("GetSystemDateAndTime", ""),
-        ("GetServices", "<tds:IncludeCapability>false</tds:IncludeCapability>"),
+        (
+            "GetServices",
+            "<tds:IncludeCapability>false</tds:IncludeCapability>",
+        ),
         ("GetCapabilities", ""),
         ("GetServiceCapabilities", ""),
         ("GetWsdlUrl", ""),
@@ -411,7 +417,13 @@ async fn onvif_normative_rtm_and_official_wsdl_xsd_oracle() {
         .to_str()
         .unwrap()
         .to_string();
-    let nonce = www.split("nonce=\"").nth(1).unwrap().split('"').next().unwrap();
+    let nonce = www
+        .split("nonce=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
     let dig = soap_server::http_digest::compute_digest_response(
         "SHA-256",
         "viewer",
@@ -659,7 +671,14 @@ async fn onvif_normative_rtm_and_official_wsdl_xsd_oracle() {
     assert!(parse_resolve_message(
         format!(r#"<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:a="http://schemas.xmlsoap.org/ws/2004/08/addressing" xmlns:d="http://schemas.xmlsoap.org/ws/2005/04/discovery"><s:Header><a:MessageID>urn:uuid:2</a:MessageID></s:Header><s:Body><d:Resolve><a:EndpointReference><a:Address>urn:uuid:{uuid}</a:Address></a:EndpointReference></d:Resolve></s:Body></s:Envelope>"#).as_bytes()
     ).is_some());
-    assert!(build_hello("http://127.0.0.1:8080/onvif/device_service", uuid, &scopes, 1, 1).contains("Hello"));
+    assert!(build_hello(
+        "http://127.0.0.1:8080/onvif/device_service",
+        uuid,
+        &scopes,
+        1,
+        1
+    )
+    .contains("Hello"));
     assert!(build_bye(uuid, 1, 2).contains("Bye"));
     verified.insert("DISC-01");
 
