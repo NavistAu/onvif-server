@@ -1,0 +1,71 @@
+# Normative Requirements Traceability Matrix (RTM) for onvif-server
+#
+# Maps numbered ONVIF Core Specification, Profile S Specification, and
+# WS-Discovery 1.0 normative clauses to automated verification & official
+# ONVIF WSDL/XSD libxml2 schema validation in tests/conformance_suite.rs.
+
+[[clause]]
+id = "CORE-SOAP-01"
+spec = "ONVIF Core Spec §5.1"
+level = "MUST"
+requirement = "ONVIF endpoints MUST require SOAP 1.2 and reject SOAP 1.1 with VersionMismatch + Upgrade."
+
+[[clause]]
+id = "CORE-AUTH-01"
+spec = "ONVIF Core Spec §5.9.1"
+level = "MUST"
+requirement = "PRE_AUTH operations (GetSystemDateAndTime, GetServices, GetCapabilities, GetServiceCapabilities, GetWsdlUrl) MUST succeed without credentials."
+
+[[clause]]
+id = "CORE-AUTH-02"
+spec = "ONVIF Core Spec §5.9.2"
+level = "MUST"
+requirement = "ONVIF services MUST support WS-Security UsernameToken Digest and HTTP Digest (MD5/SHA-256) and enforce Access Classes (User/Operator/Administrator) with ter:NotAuthorized (HTTP 401)."
+
+[[clause]]
+id = "CORE-FAULT-01"
+spec = "ONVIF Core Spec §5.8"
+level = "MUST"
+requirement = "ONVIF faults MUST use SOAP 1.2 Code/Subcode with ter:* namespace (http://www.onvif.org/ver10/error)."
+
+[[clause]]
+id = "DEVICE-XSD-01"
+spec = "ONVIF Device Management WSDL (devicemgmt.wsdl + onvif.xsd)"
+level = "MUST"
+requirement = "All Device service responses (GetSystemDateAndTime, GetCapabilities, GetServices, GetServiceCapabilities, GetWsdlUrl, GetDeviceInformation, GetScopes, GetHostname, GetNetworkInterfaces, GetDiscoveryMode, GetNetworkProtocols, GetDNS, GetNetworkDefaultGateway, GetUsers, SetHostname, SystemReboot) MUST validate against devicemgmt.wsdl + onvif.xsd."
+
+[[clause]]
+id = "DEVICE-SEC-01"
+spec = "ONVIF Device Management §8.5.10"
+level = "MUST_NOT"
+requirement = "GetUsersResponse MUST NOT include tt:Password elements."
+
+[[clause]]
+id = "MEDIA-XSD-01"
+spec = "ONVIF Media WSDL (media.wsdl + onvif.xsd)"
+level = "MUST"
+requirement = "All Media service responses (GetProfiles, GetProfile, GetServiceCapabilities, GetVideoSources, GetVideoSourceConfigurations, GetVideoSourceConfiguration, GetVideoSourceConfigurationOptions, GetVideoEncoderConfigurations, GetVideoEncoderConfiguration, GetVideoEncoderConfigurationOptions, GetStreamUri, GetSnapshotUri, CreateProfile, DeleteProfile, SetSynchronizationPoint) MUST validate against media.wsdl + onvif.xsd."
+
+[[clause]]
+id = "PTZ-XSD-01"
+spec = "ONVIF PTZ WSDL (ptz.wsdl + onvif.xsd)"
+level = "MUST"
+requirement = "All PTZ service responses (GetServiceCapabilities, GetNodes, GetConfigurations, GetConfiguration, GetConfigurationOptions, GetStatus, GetPresets, SetPreset, RelativeMove, Stop) MUST validate against ptz.wsdl + onvif.xsd."
+
+[[clause]]
+id = "IMAGING-XSD-01"
+spec = "ONVIF Imaging WSDL (imaging.wsdl + onvif.xsd)"
+level = "MUST"
+requirement = "All Imaging service responses (GetServiceCapabilities, GetImagingSettings, GetOptions, SetImagingSettings) MUST validate against imaging.wsdl + onvif.xsd."
+
+[[clause]]
+id = "EVENT-XSD-01"
+spec = "ONVIF Events WSDL (events.wsdl + onvif.xsd)"
+level = "MUST"
+requirement = "All Event service responses (GetServiceCapabilities, GetEventProperties, CreatePullPointSubscription, PullMessages with NotificationMessage, SetSynchronizationPoint, Renew, Unsubscribe) MUST validate against events.wsdl + onvif.xsd."
+
+[[clause]]
+id = "DISC-01"
+spec = "ONVIF Core Spec §7.3 & OASIS WS-Discovery 1.0"
+level = "MUST"
+requirement = "WS-Discovery ProbeMatches MUST advertise Profile/Streaming scope, NetworkVideoTransmitter, AppSequence, and honor Probe Types/Scopes MatchBy filtering plus Resolve/Hello/Bye."
