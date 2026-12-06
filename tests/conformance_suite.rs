@@ -76,14 +76,23 @@ impl OnvifSchemaOracle {
         let catalog_path = work_dir.join("catalog.xml");
         std::fs::write(&catalog_path, catalog_xml).expect("write catalog.xml");
 
-        // Copy common.xsd and write a temp copy of onvif.xsd with ONVIF's known XSD 1.0 UPA
-        // ambiguity (`xs:any namespace="##targetNamespace"` after optional targetNamespace elements)
-        // relaxed to `##other` so libxml2 can compile the full 9,497-line official onvif.xsd.
-        std::fs::copy(wsdl_dir.join("common.xsd"), work_dir.join("common.xsd"))
-            .expect("copy common.xsd");
-        let onvif_xsd_src = std::fs::read_to_string(wsdl_dir.join("onvif.xsd"))
-            .expect("read onvif.xsd")
-            .replace("namespace=\"##targetNamespace\"", "namespace=\"##other\"");
+        // Write temp copies of common.xsd and onvif.xsd with ONVIF's known XSD 1.0 UPA
+        // ambiguities (`xs:any namespace="##targetNamespace"` / `namespace="##any"` after
+        // optional targetNamespace elements) relaxed to `##other` so libxml2 2.9 and 2.12+
+        // can compile the full official ONVIF schemas while strictly validating all declared elements.
+        let relax_upa = |s: String| {
+            s.replace("namespace=\"##targetNamespace\"", "namespace=\"##other\"")
+                .replace(
+                    "<xs:any namespace=\"##any\" processContents=\"lax\" minOccurs=\"0\" maxOccurs=\"unbounded\"/>",
+                    "<xs:any namespace=\"##other\" processContents=\"lax\" minOccurs=\"0\" maxOccurs=\"unbounded\"/>",
+                )
+        };
+        let common_xsd_src = relax_upa(
+            std::fs::read_to_string(wsdl_dir.join("common.xsd")).expect("read common.xsd"),
+        );
+        std::fs::write(work_dir.join("common.xsd"), common_xsd_src).expect("write temp common.xsd");
+        let onvif_xsd_src =
+            relax_upa(std::fs::read_to_string(wsdl_dir.join("onvif.xsd")).expect("read onvif.xsd"));
         let onvif_xsd_temp = work_dir.join("onvif.xsd");
         std::fs::write(&onvif_xsd_temp, onvif_xsd_src).expect("write temp onvif.xsd");
 
@@ -122,7 +131,8 @@ impl OnvifSchemaOracle {
             if !extra_ns.is_empty() {
                 schema_xml.insert_str(schema_open_end, &extra_ns);
             }
-            schema_xml = schema_xml.replace("../../../ver10/schema/onvif.xsd", &onvif_xsd_abs);
+            schema_xml =
+                relax_upa(schema_xml.replace("../../../ver10/schema/onvif.xsd", &onvif_xsd_abs));
             std::fs::write(work_dir.join(format!("{svc}.xsd")), schema_xml)
                 .expect("write extracted service xsd");
         }
