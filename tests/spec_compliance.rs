@@ -785,3 +785,157 @@ async fn device_mutating_profile_s_operations() {
         .unwrap()
         .contains("Rebooting in 5 seconds"));
 }
+
+#[tokio::test]
+async fn media_mutating_profile_s_operations() {
+    use onvif_server::{VideoEncoderConfiguration, VideoSourceConfiguration};
+
+    #[derive(Clone, Default)]
+    struct MutableMedia {
+        last_encoder: Arc<Mutex<Option<(VideoEncoderConfiguration, bool)>>>,
+        last_source: Arc<Mutex<Option<(VideoSourceConfiguration, bool)>>>,
+        deleted_profile: Arc<Mutex<Option<String>>>,
+    }
+
+    #[async_trait]
+    impl MediaService for MutableMedia {
+        async fn create_profile(
+            &self,
+            name: String,
+            token: Option<String>,
+        ) -> Result<MediaProfile, OnvifError> {
+            Ok(MediaProfile {
+                token: token.unwrap_or_else(|| "dyn_1".into()),
+                name,
+                video_source_token: "vs0".into(),
+                width: 1280,
+                height: 720,
+                encoding: "H264".into(),
+                framerate: 25,
+                bitrate: 2048,
+            })
+        }
+        async fn delete_profile(&self, profile_token: String) -> Result<(), OnvifError> {
+            *self.deleted_profile.lock().unwrap() = Some(profile_token);
+            Ok(())
+        }
+        async fn add_video_source_configuration(
+            &self,
+            _profile_token: String,
+            _config_token: String,
+        ) -> Result<(), OnvifError> {
+            Ok(())
+        }
+        async fn remove_video_source_configuration(
+            &self,
+            _profile_token: String,
+        ) -> Result<(), OnvifError> {
+            Ok(())
+        }
+        async fn add_video_encoder_configuration(
+            &self,
+            _profile_token: String,
+            _config_token: String,
+        ) -> Result<(), OnvifError> {
+            Ok(())
+        }
+        async fn remove_video_encoder_configuration(
+            &self,
+            _profile_token: String,
+        ) -> Result<(), OnvifError> {
+            Ok(())
+        }
+        async fn set_video_encoder_configuration(
+            &self,
+            config: VideoEncoderConfiguration,
+            force_persistence: bool,
+        ) -> Result<(), OnvifError> {
+            *self.last_encoder.lock().unwrap() = Some((config, force_persistence));
+            Ok(())
+        }
+        async fn set_video_source_configuration(
+            &self,
+            config: VideoSourceConfiguration,
+            force_persistence: bool,
+        ) -> Result<(), OnvifError> {
+            *self.last_source.lock().unwrap() = Some((config, force_persistence));
+            Ok(())
+        }
+    }
+
+    let media = MutableMedia::default();
+    let handler = onvif_server::MediaServiceHandler::new_with_ptz(
+        Arc::new(media.clone()),
+        "http://127.0.0.1:8080/onvif/media_service",
+        false,
+    );
+
+    let created = handler
+        .handle(Bytes::from_static(
+            br#"<trt:CreateProfile xmlns:trt="http://www.onvif.org/ver10/media/wsdl"><trt:Name>Recording</trt:Name><trt:Token>rec_1</trt:Token></trt:CreateProfile>"#,
+        ))
+        .await
+        .unwrap();
+    let created_s = std::str::from_utf8(&created).unwrap();
+    assert!(created_s.contains(r#"token="rec_1""#), "{created_s}");
+    assert!(created_s.contains("<tt:Name>Recording</tt:Name>"), "{created_s}");
+
+    handler
+        .handle(Bytes::from_static(
+            br#"<trt:AddVideoSourceConfiguration xmlns:trt="http://www.onvif.org/ver10/media/wsdl"><trt:ProfileToken>rec_1</trt:ProfileToken><trt:ConfigurationToken>vsc_0</trt:ConfigurationToken></trt:AddVideoSourceConfiguration>"#,
+        ))
+        .await
+        .unwrap();
+
+    handler
+        .handle(Bytes::from_static(
+            br#"<trt:SetVideoEncoderConfiguration xmlns:trt="http://www.onvif.org/ver10/media/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema">
+                <trt:Configuration token="vec_0">
+                    <tt:Name>Enc0</tt:Name>
+                    <tt:UseCount>1</tt:UseCount>
+                    <tt:Encoding>H264</tt:Encoding>
+                    <tt:Resolution><tt:Width>1280</tt:Width><tt:Height>720</tt:Height></tt:Resolution>
+                    <tt:Quality>5</tt:Quality>
+                    <tt:RateControl><tt:FrameRateLimit>25</tt:FrameRateLimit><tt:EncodingInterval>1</tt:EncodingInterval><tt:BitrateLimit>2048</tt:BitrateLimit></tt:RateControl>
+                </trt:Configuration>
+                <trt:ForcePersistence>true</trt:ForcePersistence>
+            </trt:SetVideoEncoderConfiguration>"#,
+        ))
+        .await
+        .unwrap();
+    let (enc, persist) = media.last_encoder.lock().unwrap().clone().unwrap();
+    assert_eq!(enc.token, "vec_0");
+    assert_eq!(enc.width, 1280);
+    assert_eq!(enc.bitrate, 2048);
+    assert!(persist);
+
+    handler
+        .handle(Bytes::from_static(
+            br#"<trt:SetVideoSourceConfiguration xmlns:trt="http://www.onvif.org/ver10/media/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema">
+                <trt:Configuration token="vsc_0">
+                    <tt:Name>Src0</tt:Name>
+                    <tt:UseCount>1</tt:UseCount>
+                    <tt:SourceToken>vs0</tt:SourceToken>
+                    <tt:Bounds x="0" y="0" width="1920" height="1080"/>
+                </trt:Configuration>
+                <trt:ForcePersistence>false</trt:ForcePersistence>
+            </trt:SetVideoSourceConfiguration>"#,
+        ))
+        .await
+        .unwrap();
+    let (src, persist_s) = media.last_source.lock().unwrap().clone().unwrap();
+    assert_eq!(src.token, "vsc_0");
+    assert_eq!(src.bounds_width, 1920);
+    assert!(!persist_s);
+
+    handler
+        .handle(Bytes::from_static(
+            br#"<trt:DeleteProfile xmlns:trt="http://www.onvif.org/ver10/media/wsdl"><trt:ProfileToken>rec_1</trt:ProfileToken></trt:DeleteProfile>"#,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(
+        media.deleted_profile.lock().unwrap().as_deref(),
+        Some("rec_1")
+    );
+}

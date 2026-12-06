@@ -1,6 +1,8 @@
 use crate::constants::{PROFILE_TOKEN, VIDEO_SOURCE_TOKEN};
 use crate::error::{not_implemented, OnvifError};
-use crate::generated::types::MediaProfile;
+use crate::generated::types::{
+    MediaProfile, VideoEncoderConfiguration, VideoSourceConfiguration,
+};
 use async_trait::async_trait;
 
 /// ONVIF Media Service (Profile S).
@@ -39,6 +41,72 @@ pub trait MediaService: Send + Sync + 'static {
 
     /// Returns the HTTP snapshot URI for the given profile token.
     async fn get_snapshot_uri(&self, _profile_token: &str) -> Result<String, OnvifError> {
+        not_implemented()
+    }
+
+    /// Creates a new dynamic media profile (`CreateProfile`).
+    async fn create_profile(
+        &self,
+        _name: String,
+        _token: Option<String>,
+    ) -> Result<MediaProfile, OnvifError> {
+        not_implemented()
+    }
+
+    /// Deletes a dynamic media profile by token (`DeleteProfile`).
+    async fn delete_profile(&self, _profile_token: String) -> Result<(), OnvifError> {
+        not_implemented()
+    }
+
+    /// Associates a video source configuration with a profile (`AddVideoSourceConfiguration`).
+    async fn add_video_source_configuration(
+        &self,
+        _profile_token: String,
+        _config_token: String,
+    ) -> Result<(), OnvifError> {
+        not_implemented()
+    }
+
+    /// Removes the video source configuration from a profile (`RemoveVideoSourceConfiguration`).
+    async fn remove_video_source_configuration(
+        &self,
+        _profile_token: String,
+    ) -> Result<(), OnvifError> {
+        not_implemented()
+    }
+
+    /// Associates a video encoder configuration with a profile (`AddVideoEncoderConfiguration`).
+    async fn add_video_encoder_configuration(
+        &self,
+        _profile_token: String,
+        _config_token: String,
+    ) -> Result<(), OnvifError> {
+        not_implemented()
+    }
+
+    /// Removes the video encoder configuration from a profile (`RemoveVideoEncoderConfiguration`).
+    async fn remove_video_encoder_configuration(
+        &self,
+        _profile_token: String,
+    ) -> Result<(), OnvifError> {
+        not_implemented()
+    }
+
+    /// Updates a video encoder configuration (`SetVideoEncoderConfiguration`).
+    async fn set_video_encoder_configuration(
+        &self,
+        _config: VideoEncoderConfiguration,
+        _force_persistence: bool,
+    ) -> Result<(), OnvifError> {
+        not_implemented()
+    }
+
+    /// Updates a video source configuration (`SetVideoSourceConfiguration`).
+    async fn set_video_source_configuration(
+        &self,
+        _config: VideoSourceConfiguration,
+        _force_persistence: bool,
+    ) -> Result<(), OnvifError> {
         not_implemented()
     }
 }

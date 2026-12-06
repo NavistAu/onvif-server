@@ -11,7 +11,9 @@ use crate::constants::{
     VIDEO_ENCODER_TOKEN,
 };
 use crate::error::OnvifError;
-use crate::generated::types::MediaProfile;
+use crate::generated::types::{
+    MediaProfile, VideoEncoderConfiguration, VideoSourceConfiguration,
+};
 use crate::service::xml_util::extract_text_ns;
 use crate::traits::MediaService;
 
@@ -76,6 +78,26 @@ impl SoapHandler for MediaServiceHandler {
                 self.handle_get_video_encoder_configurations().await
             }
             "SetSynchronizationPoint" => self.handle_set_synchronization_point(&body).await,
+            "CreateProfile" => self.handle_create_profile(&body).await,
+            "DeleteProfile" => self.handle_delete_profile(&body).await,
+            "AddVideoSourceConfiguration" => {
+                self.handle_add_video_source_configuration(&body).await
+            }
+            "RemoveVideoSourceConfiguration" => {
+                self.handle_remove_video_source_configuration(&body).await
+            }
+            "AddVideoEncoderConfiguration" => {
+                self.handle_add_video_encoder_configuration(&body).await
+            }
+            "RemoveVideoEncoderConfiguration" => {
+                self.handle_remove_video_encoder_configuration(&body).await
+            }
+            "SetVideoEncoderConfiguration" => {
+                self.handle_set_video_encoder_configuration(&body).await
+            }
+            "SetVideoSourceConfiguration" => {
+                self.handle_set_video_source_configuration(&body).await
+            }
             _ => Err(OnvifError::ActionNotSupported.into_soap_fault()),
         }
     }
@@ -551,4 +573,241 @@ impl MediaServiceHandler {
             br#"<trt:SetSynchronizationPointResponse xmlns:trt="http://www.onvif.org/ver10/media/wsdl"/>"#,
         ))
     }
+
+    async fn handle_create_profile(&self, body: &Bytes) -> Result<Bytes, SoapFault> {
+        let name = extract_text_element(body, "Name")?;
+        if name.is_empty() {
+            return Err(OnvifError::InvalidArgs("Missing Name".into()).into_soap_fault());
+        }
+        let tok_raw = extract_text_element(body, "Token")?;
+        let token = (!tok_raw.is_empty()).then_some(tok_raw);
+        let profile = self
+            .svc
+            .create_profile(name, token)
+            .await
+            .map_err(|e| e.into_soap_fault())?;
+        let xml = format!(
+            r#"<trt:CreateProfileResponse xmlns:trt="http://www.onvif.org/ver10/media/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema">
+  <trt:Profile token="{}" fixed="false">
+    <tt:Name>{}</tt:Name>
+  </trt:Profile>
+</trt:CreateProfileResponse>"#,
+            escape_attr(&profile.token),
+            escape_text(&profile.name),
+        );
+        Ok(Bytes::from(xml))
+    }
+
+    async fn handle_delete_profile(&self, body: &Bytes) -> Result<Bytes, SoapFault> {
+        let token = extract_text_element(body, "ProfileToken")?;
+        if token.is_empty() {
+            return Err(OnvifError::InvalidArgs("Missing ProfileToken".into()).into_soap_fault());
+        }
+        self.svc
+            .delete_profile(token)
+            .await
+            .map_err(|e| e.into_soap_fault())?;
+        Ok(Bytes::from_static(
+            br#"<trt:DeleteProfileResponse xmlns:trt="http://www.onvif.org/ver10/media/wsdl"/>"#,
+        ))
+    }
+
+    async fn handle_add_video_source_configuration(&self, body: &Bytes) -> Result<Bytes, SoapFault> {
+        let profile_token = extract_text_element(body, "ProfileToken")?;
+        let config_token = extract_text_element(body, "ConfigurationToken")?;
+        if profile_token.is_empty() || config_token.is_empty() {
+            return Err(OnvifError::InvalidArgs(
+                "Missing ProfileToken or ConfigurationToken".into(),
+            )
+            .into_soap_fault());
+        }
+        self.svc
+            .add_video_source_configuration(profile_token, config_token)
+            .await
+            .map_err(|e| e.into_soap_fault())?;
+        Ok(Bytes::from_static(
+            br#"<trt:AddVideoSourceConfigurationResponse xmlns:trt="http://www.onvif.org/ver10/media/wsdl"/>"#,
+        ))
+    }
+
+    async fn handle_remove_video_source_configuration(
+        &self,
+        body: &Bytes,
+    ) -> Result<Bytes, SoapFault> {
+        let profile_token = extract_text_element(body, "ProfileToken")?;
+        if profile_token.is_empty() {
+            return Err(OnvifError::InvalidArgs("Missing ProfileToken".into()).into_soap_fault());
+        }
+        self.svc
+            .remove_video_source_configuration(profile_token)
+            .await
+            .map_err(|e| e.into_soap_fault())?;
+        Ok(Bytes::from_static(
+            br#"<trt:RemoveVideoSourceConfigurationResponse xmlns:trt="http://www.onvif.org/ver10/media/wsdl"/>"#,
+        ))
+    }
+
+    async fn handle_add_video_encoder_configuration(
+        &self,
+        body: &Bytes,
+    ) -> Result<Bytes, SoapFault> {
+        let profile_token = extract_text_element(body, "ProfileToken")?;
+        let config_token = extract_text_element(body, "ConfigurationToken")?;
+        if profile_token.is_empty() || config_token.is_empty() {
+            return Err(OnvifError::InvalidArgs(
+                "Missing ProfileToken or ConfigurationToken".into(),
+            )
+            .into_soap_fault());
+        }
+        self.svc
+            .add_video_encoder_configuration(profile_token, config_token)
+            .await
+            .map_err(|e| e.into_soap_fault())?;
+        Ok(Bytes::from_static(
+            br#"<trt:AddVideoEncoderConfigurationResponse xmlns:trt="http://www.onvif.org/ver10/media/wsdl"/>"#,
+        ))
+    }
+
+    async fn handle_remove_video_encoder_configuration(
+        &self,
+        body: &Bytes,
+    ) -> Result<Bytes, SoapFault> {
+        let profile_token = extract_text_element(body, "ProfileToken")?;
+        if profile_token.is_empty() {
+            return Err(OnvifError::InvalidArgs("Missing ProfileToken".into()).into_soap_fault());
+        }
+        self.svc
+            .remove_video_encoder_configuration(profile_token)
+            .await
+            .map_err(|e| e.into_soap_fault())?;
+        Ok(Bytes::from_static(
+            br#"<trt:RemoveVideoEncoderConfigurationResponse xmlns:trt="http://www.onvif.org/ver10/media/wsdl"/>"#,
+        ))
+    }
+
+    async fn handle_set_video_encoder_configuration(
+        &self,
+        body: &Bytes,
+    ) -> Result<Bytes, SoapFault> {
+        let token = extract_element_attr(body, "Configuration", "token")?
+            .ok_or_else(|| OnvifError::InvalidArgs("Missing Configuration/@token".into()).into_soap_fault())?;
+        let name = extract_text_element(body, "Name")?;
+        let encoding = extract_text_element(body, "Encoding")?;
+        if !matches!(encoding.as_str(), "JPEG" | "MPEG4" | "H264") {
+            return Err(OnvifError::InvalidArgs(format!(
+                "Unsupported Media1 VideoEncoding '{encoding}'"
+            ))
+            .into_soap_fault());
+        }
+        let width: i32 = extract_text_element(body, "Width")?
+            .parse()
+            .map_err(|_| OnvifError::InvalidArgs("Invalid Width".into()).into_soap_fault())?;
+        let height: i32 = extract_text_element(body, "Height")?
+            .parse()
+            .map_err(|_| OnvifError::InvalidArgs("Invalid Height".into()).into_soap_fault())?;
+        let framerate: i32 = extract_text_element(body, "FrameRateLimit")?
+            .parse()
+            .unwrap_or(30);
+        let bitrate: i32 = extract_text_element(body, "BitrateLimit")?
+            .parse()
+            .unwrap_or(4096);
+        let force_raw = extract_text_element(body, "ForcePersistence")?;
+        let force_persistence = matches!(force_raw.as_str(), "true" | "1");
+
+        let config = VideoEncoderConfiguration {
+            token,
+            name,
+            encoding,
+            width,
+            height,
+            framerate,
+            bitrate,
+        };
+        self.svc
+            .set_video_encoder_configuration(config, force_persistence)
+            .await
+            .map_err(|e| e.into_soap_fault())?;
+        Ok(Bytes::from_static(
+            br#"<trt:SetVideoEncoderConfigurationResponse xmlns:trt="http://www.onvif.org/ver10/media/wsdl"/>"#,
+        ))
+    }
+
+    async fn handle_set_video_source_configuration(
+        &self,
+        body: &Bytes,
+    ) -> Result<Bytes, SoapFault> {
+        let token = extract_element_attr(body, "Configuration", "token")?
+            .ok_or_else(|| OnvifError::InvalidArgs("Missing Configuration/@token".into()).into_soap_fault())?;
+        let name = extract_text_element(body, "Name")?;
+        let source_token = extract_text_element(body, "SourceToken")?;
+        let bounds_x: i32 = extract_element_attr(body, "Bounds", "x")?
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
+        let bounds_y: i32 = extract_element_attr(body, "Bounds", "y")?
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
+        let bounds_width: i32 = extract_element_attr(body, "Bounds", "width")?
+            .and_then(|s| s.parse().ok())
+            .ok_or_else(|| OnvifError::InvalidArgs("Missing Bounds/@width".into()).into_soap_fault())?;
+        let bounds_height: i32 = extract_element_attr(body, "Bounds", "height")?
+            .and_then(|s| s.parse().ok())
+            .ok_or_else(|| OnvifError::InvalidArgs("Missing Bounds/@height".into()).into_soap_fault())?;
+        let force_raw = extract_text_element(body, "ForcePersistence")?;
+        let force_persistence = matches!(force_raw.as_str(), "true" | "1");
+
+        let config = VideoSourceConfiguration {
+            token,
+            name,
+            source_token,
+            bounds_x,
+            bounds_y,
+            bounds_width,
+            bounds_height,
+        };
+        self.svc
+            .set_video_source_configuration(config, force_persistence)
+            .await
+            .map_err(|e| e.into_soap_fault())?;
+        Ok(Bytes::from_static(
+            br#"<trt:SetVideoSourceConfigurationResponse xmlns:trt="http://www.onvif.org/ver10/media/wsdl"/>"#,
+        ))
+    }
+}
+
+fn extract_element_attr(
+    body: &Bytes,
+    elem_local: &str,
+    attr_local: &str,
+) -> Result<Option<String>, SoapFault> {
+    let mut reader = NsReader::from_reader(body.as_ref());
+    loop {
+        match reader
+            .read_resolved_event()
+            .map_err(|e| OnvifError::InvalidArgs(format!("{e}")).into_soap_fault())?
+        {
+            (_, Event::Start(e)) | (_, Event::Empty(e)) => {
+                let ln = e.local_name();
+                if std::str::from_utf8(ln.as_ref()).ok() == Some(elem_local) {
+                    for attr_res in e.attributes() {
+                        let attr = attr_res
+                            .map_err(|e| OnvifError::InvalidArgs(format!("{e}")).into_soap_fault())?;
+                        if std::str::from_utf8(attr.key.local_name().as_ref()).ok()
+                            == Some(attr_local)
+                        {
+                            let val = attr
+                                .unescape_value()
+                                .map_err(|e| {
+                                    OnvifError::InvalidArgs(format!("{e}")).into_soap_fault()
+                                })?
+                                .into_owned();
+                            return Ok(Some(val));
+                        }
+                    }
+                }
+            }
+            (_, Event::Eof) => break,
+            _ => {}
+        }
+    }
+    Ok(None)
 }
