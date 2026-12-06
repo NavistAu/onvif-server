@@ -120,3 +120,24 @@ pub fn required_access_level(operation: &str) -> UserLevel {
         _ => UserLevel::Administrator,
     }
 }
+
+#[cfg(kani)]
+mod kani_proofs {
+    use super::*;
+
+    #[kani::proof]
+    fn proof_user_level_total_order_and_string_bijection() {
+        let idx: u8 = kani::any();
+        kani::assume(idx < 4);
+        let level = match idx {
+            0 => UserLevel::Anonymous,
+            1 => UserLevel::User,
+            2 => UserLevel::Operator,
+            _ => UserLevel::Administrator,
+        };
+        assert_eq!(UserLevel::from_onvif_str(level.as_onvif_str()), Some(level));
+        assert!(UserLevel::Anonymous < UserLevel::User);
+        assert!(UserLevel::User < UserLevel::Operator);
+        assert!(UserLevel::Operator < UserLevel::Administrator);
+    }
+}
