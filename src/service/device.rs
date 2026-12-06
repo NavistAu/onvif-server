@@ -1,11 +1,12 @@
 use async_trait::async_trait;
 use bytes::Bytes;
-use chrono::{Datelike, Timelike};
+use chrono::{Datelike, TimeZone, Timelike};
 use quick_xml::events::Event;
 use quick_xml::NsReader;
 use soap_server::{escape_attr, escape_text, SoapFault, SoapHandler};
 use std::sync::Arc;
 
+use crate::auth::{OnvifUser, UserLevel};
 use crate::error::OnvifError;
 use crate::service::xml_util::{extract_all_texts_ns, extract_text_ns};
 use crate::traits::DeviceService;
@@ -57,9 +58,20 @@ impl SoapHandler for DeviceServiceHandler {
             "GetHostname" => self.handle_get_hostname().await,
             "GetNetworkInterfaces" => self.handle_get_network_interfaces().await,
             "GetDiscoveryMode" => self.handle_get_discovery_mode().await,
+            "SetDiscoveryMode" => self.handle_set_discovery_mode(&body).await,
             "GetNetworkProtocols" => self.handle_get_network_protocols().await,
             "GetDNS" => self.handle_get_dns().await,
             "GetNetworkDefaultGateway" => self.handle_get_network_default_gateway().await,
+            "SetHostname" => self.handle_set_hostname(&body).await,
+            "SetScopes" => self.handle_set_scopes(&body).await,
+            "AddScopes" => self.handle_add_scopes(&body).await,
+            "RemoveScopes" => self.handle_remove_scopes(&body).await,
+            "SetSystemDateAndTime" => self.handle_set_system_date_and_time(&body).await,
+            "SystemReboot" => self.handle_system_reboot().await,
+            "GetUsers" => self.handle_get_users().await,
+            "CreateUsers" => self.handle_create_users(&body).await,
+            "DeleteUsers" => self.handle_delete_users(&body).await,
+            "SetUser" => self.handle_set_user(&body).await,
             _ => Err(OnvifError::ActionNotSupported.into_soap_fault()),
         }
     }
@@ -460,4 +472,324 @@ impl DeviceServiceHandler {
         );
         Ok(Bytes::from(xml))
     }
+
+    async fn handle_set_hostname(&self, body: &Bytes) -> Result<Bytes, SoapFault> {
+        let name = extract_text_ns(body, "Name", &[ONVIF_DEVICE_NS, ONVIF_SCHEMA_NS])?;
+        if name.is_empty() {
+            return Err(OnvifError::InvalidArgs("Missing Name".into()).into_soap_fault());
+        }
+        self.svc
+            .set_hostname(name)
+            .await
+            .map_err(|e| e.into_soap_fault())?;
+        Ok(Bytes::from_static(
+            br#"<tds:SetHostnameResponse xmlns:tds="http://www.onvif.org/ver10/device/wsdl"/>"#,
+        ))
+    }
+
+    async fn handle_set_scopes(&self, body: &Bytes) -> Result<Bytes, SoapFault> {
+        let scopes = extract_all_texts_ns(body, "Scopes", &[ONVIF_DEVICE_NS, ONVIF_SCHEMA_NS])?;
+        self.svc
+            .set_scopes(scopes)
+            .await
+            .map_err(|e| e.into_soap_fault())?;
+        Ok(Bytes::from_static(
+            br#"<tds:SetScopesResponse xmlns:tds="http://www.onvif.org/ver10/device/wsdl"/>"#,
+        ))
+    }
+
+    async fn handle_add_scopes(&self, body: &Bytes) -> Result<Bytes, SoapFault> {
+        let scopes = extract_all_texts_ns(body, "ScopeItem", &[ONVIF_DEVICE_NS, ONVIF_SCHEMA_NS])?;
+        if scopes.is_empty() {
+            return Err(OnvifError::InvalidArgs("Missing ScopeItem".into()).into_soap_fault());
+        }
+        self.svc
+            .add_scopes(scopes)
+            .await
+            .map_err(|e| e.into_soap_fault())?;
+        Ok(Bytes::from_static(
+            br#"<tds:AddScopesResponse xmlns:tds="http://www.onvif.org/ver10/device/wsdl"/>"#,
+        ))
+    }
+
+    async fn handle_remove_scopes(&self, body: &Bytes) -> Result<Bytes, SoapFault> {
+        let scopes = extract_all_texts_ns(body, "ScopeItem", &[ONVIF_DEVICE_NS, ONVIF_SCHEMA_NS])?;
+        if scopes.is_empty() {
+            return Err(OnvifError::InvalidArgs("Missing ScopeItem".into()).into_soap_fault());
+        }
+        let removed = self
+            .svc
+            .remove_scopes(scopes)
+            .await
+            .map_err(|e| e.into_soap_fault())?;
+        let mut items = String::new();
+        for s in &removed {
+            items.push_str(&format!("  <tds:ScopeItem>{}</tds:ScopeItem>\n", escape_text(s)));
+        }
+        let xml = format!(
+            "<tds:RemoveScopesResponse xmlns:tds=\"http://www.onvif.org/ver10/device/wsdl\">\n{items}</tds:RemoveScopesResponse>"
+        );
+        Ok(Bytes::from(xml))
+    }
+
+    async fn handle_set_discovery_mode(&self, body: &Bytes) -> Result<Bytes, SoapFault> {
+        let mode = extract_text_ns(body, "DiscoveryMode", &[ONVIF_DEVICE_NS, ONVIF_SCHEMA_NS])?;
+        if mode.is_empty() {
+            return Err(OnvifError::InvalidArgs("Missing DiscoveryMode".into()).into_soap_fault());
+        }
+        let discoverable = match mode.as_str() {
+            "Discoverable" => true,
+            "NonDiscoverable" => false,
+            _ => {
+                return Err(OnvifError::InvalidArgs(format!(
+                    "Invalid DiscoveryMode '{mode}'"
+                ))
+                .into_soap_fault());
+            }
+        };
+        self.svc
+            .set_discovery_mode(discoverable)
+            .await
+            .map_err(|e| e.into_soap_fault())?;
+        Ok(Bytes::from_static(
+            br#"<tds:SetDiscoveryModeResponse xmlns:tds="http://www.onvif.org/ver10/device/wsdl"/>"#,
+        ))
+    }
+
+    async fn handle_set_system_date_and_time(&self, body: &Bytes) -> Result<Bytes, SoapFault> {
+        let dt_type =
+            extract_text_ns(body, "DateTimeType", &[ONVIF_DEVICE_NS, ONVIF_SCHEMA_NS])?;
+        if dt_type != "Manual" && dt_type != "NTP" {
+            return Err(OnvifError::InvalidArgs(format!(
+                "Invalid DateTimeType '{dt_type}'"
+            ))
+            .into_soap_fault());
+        }
+        let dst_raw =
+            extract_text_ns(body, "DaylightSavings", &[ONVIF_DEVICE_NS, ONVIF_SCHEMA_NS])?;
+        let daylight_savings = match dst_raw.as_str() {
+            "true" | "1" => true,
+            "false" | "0" => false,
+            _ => {
+                return Err(OnvifError::InvalidArgs(format!(
+                    "Invalid DaylightSavings '{dst_raw}'"
+                ))
+                .into_soap_fault());
+            }
+        };
+        let tz_raw = extract_text_ns(body, "TZ", &[ONVIF_SCHEMA_NS, ONVIF_DEVICE_NS])?;
+        let tz = (!tz_raw.is_empty()).then_some(tz_raw);
+
+        // Parse optional UTCDateTime components when provided.
+        let year_str = extract_text_ns(body, "Year", &[ONVIF_SCHEMA_NS, ONVIF_DEVICE_NS])?;
+        let utc_datetime = if !year_str.is_empty() {
+            let y: i32 = year_str
+                .parse()
+                .map_err(|_| OnvifError::InvalidArgs("Invalid Year".into()).into_soap_fault())?;
+            let mo: u32 = extract_text_ns(body, "Month", &[ONVIF_SCHEMA_NS, ONVIF_DEVICE_NS])?
+                .parse()
+                .map_err(|_| OnvifError::InvalidArgs("Invalid Month".into()).into_soap_fault())?;
+            let d: u32 = extract_text_ns(body, "Day", &[ONVIF_SCHEMA_NS, ONVIF_DEVICE_NS])?
+                .parse()
+                .map_err(|_| OnvifError::InvalidArgs("Invalid Day".into()).into_soap_fault())?;
+            let h: u32 = extract_text_ns(body, "Hour", &[ONVIF_SCHEMA_NS, ONVIF_DEVICE_NS])?
+                .parse()
+                .map_err(|_| OnvifError::InvalidArgs("Invalid Hour".into()).into_soap_fault())?;
+            let mi: u32 = extract_text_ns(body, "Minute", &[ONVIF_SCHEMA_NS, ONVIF_DEVICE_NS])?
+                .parse()
+                .map_err(|_| OnvifError::InvalidArgs("Invalid Minute".into()).into_soap_fault())?;
+            let s: u32 = extract_text_ns(body, "Second", &[ONVIF_SCHEMA_NS, ONVIF_DEVICE_NS])?
+                .parse()
+                .map_err(|_| OnvifError::InvalidArgs("Invalid Second".into()).into_soap_fault())?;
+            let dt = chrono::Utc
+                .with_ymd_and_hms(y, mo, d, h, mi, s)
+                .single()
+                .ok_or_else(|| {
+                    OnvifError::InvalidArgs("Invalid UTCDateTime".into()).into_soap_fault()
+                })?;
+            Some(dt)
+        } else {
+            None
+        };
+
+        self.svc
+            .set_system_date_and_time(dt_type, daylight_savings, tz, utc_datetime)
+            .await
+            .map_err(|e| e.into_soap_fault())?;
+        Ok(Bytes::from_static(
+            br#"<tds:SetSystemDateAndTimeResponse xmlns:tds="http://www.onvif.org/ver10/device/wsdl"/>"#,
+        ))
+    }
+
+    async fn handle_system_reboot(&self) -> Result<Bytes, SoapFault> {
+        let msg = self
+            .svc
+            .system_reboot()
+            .await
+            .map_err(|e| e.into_soap_fault())?;
+        let xml = format!(
+            r#"<tds:SystemRebootResponse xmlns:tds="http://www.onvif.org/ver10/device/wsdl">
+  <tds:Message>{}</tds:Message>
+</tds:SystemRebootResponse>"#,
+            escape_text(&msg)
+        );
+        Ok(Bytes::from(xml))
+    }
+
+    async fn handle_get_users(&self) -> Result<Bytes, SoapFault> {
+        let users = self
+            .svc
+            .get_users()
+            .await
+            .map_err(|e| e.into_soap_fault())?;
+        // ONVIF Device Management §8.5.10: Password MUST NOT be returned in GetUsersResponse.
+        let mut user_els = String::new();
+        for u in &users {
+            user_els.push_str(&format!(
+                r#"  <tds:User>
+    <tt:Username>{}</tt:Username>
+    <tt:UserLevel>{}</tt:UserLevel>
+  </tds:User>
+"#,
+                escape_text(&u.username),
+                u.level.as_onvif_str(),
+            ));
+        }
+        let xml = format!(
+            "<tds:GetUsersResponse xmlns:tds=\"http://www.onvif.org/ver10/device/wsdl\" xmlns:tt=\"http://www.onvif.org/ver10/schema\">\n{user_els}</tds:GetUsersResponse>"
+        );
+        Ok(Bytes::from(xml))
+    }
+
+    async fn handle_create_users(&self, body: &Bytes) -> Result<Bytes, SoapFault> {
+        let users = parse_users_from_body(body)?;
+        if users.is_empty() {
+            return Err(OnvifError::InvalidArgs("Missing User".into()).into_soap_fault());
+        }
+        self.svc
+            .create_users(users)
+            .await
+            .map_err(|e| e.into_soap_fault())?;
+        Ok(Bytes::from_static(
+            br#"<tds:CreateUsersResponse xmlns:tds="http://www.onvif.org/ver10/device/wsdl"/>"#,
+        ))
+    }
+
+    async fn handle_delete_users(&self, body: &Bytes) -> Result<Bytes, SoapFault> {
+        let usernames =
+            extract_all_texts_ns(body, "Username", &[ONVIF_DEVICE_NS, ONVIF_SCHEMA_NS])?;
+        if usernames.is_empty() {
+            return Err(OnvifError::InvalidArgs("Missing Username".into()).into_soap_fault());
+        }
+        self.svc
+            .delete_users(usernames)
+            .await
+            .map_err(|e| e.into_soap_fault())?;
+        Ok(Bytes::from_static(
+            br#"<tds:DeleteUsersResponse xmlns:tds="http://www.onvif.org/ver10/device/wsdl"/>"#,
+        ))
+    }
+
+    async fn handle_set_user(&self, body: &Bytes) -> Result<Bytes, SoapFault> {
+        let users = parse_users_from_body(body)?;
+        if users.is_empty() {
+            return Err(OnvifError::InvalidArgs("Missing User".into()).into_soap_fault());
+        }
+        self.svc
+            .set_user(users)
+            .await
+            .map_err(|e| e.into_soap_fault())?;
+        Ok(Bytes::from_static(
+            br#"<tds:SetUserResponse xmlns:tds="http://www.onvif.org/ver10/device/wsdl"/>"#,
+        ))
+    }
+}
+
+/// Parse repeated `<tds:User>` elements (`<tt:Username>`, optional `<tt:Password>`, `<tt:UserLevel>`).
+fn parse_users_from_body(body: &Bytes) -> Result<Vec<OnvifUser>, SoapFault> {
+    let mut reader = NsReader::from_reader(body.as_ref());
+    let mut users = Vec::new();
+    let mut in_user = false;
+    let mut cur_field: Option<&'static str> = None;
+    let mut cur_buf = String::new();
+    let mut username: Option<String> = None;
+    let mut password: String = String::new();
+    let mut level: Option<UserLevel> = None;
+
+    loop {
+        match reader
+            .read_resolved_event()
+            .map_err(|e| OnvifError::InvalidArgs(format!("{e}")).into_soap_fault())?
+        {
+            (_, Event::Start(e)) => {
+                let ln = e.local_name();
+                let local = std::str::from_utf8(ln.as_ref()).unwrap_or("");
+                if !in_user && local == "User" {
+                    in_user = true;
+                    username = None;
+                    password.clear();
+                    level = None;
+                } else if in_user {
+                    cur_field = match local {
+                        "Username" => Some("Username"),
+                        "Password" => Some("Password"),
+                        "UserLevel" => Some("UserLevel"),
+                        _ => None,
+                    };
+                    cur_buf.clear();
+                }
+            }
+            (_, Event::Text(e)) if cur_field.is_some() => {
+                if let Ok(s) = std::str::from_utf8(e.as_ref()) {
+                    cur_buf.push_str(s);
+                }
+            }
+            (_, Event::GeneralRef(e)) if cur_field.is_some() => {
+                if let Ok(Some(ch)) = e.resolve_char_ref() {
+                    cur_buf.push(ch);
+                } else if let Ok(raw) = std::str::from_utf8(e.as_ref()) {
+                    if let Some(resolved) = quick_xml::escape::resolve_xml_entity(raw) {
+                        cur_buf.push_str(resolved);
+                    }
+                }
+            }
+            (_, Event::End(e)) => {
+                let ln = e.local_name();
+                let local = std::str::from_utf8(ln.as_ref()).unwrap_or("");
+                if in_user && local == "User" {
+                    let u = username.take().ok_or_else(|| {
+                        OnvifError::InvalidArgs("Missing Username in User".into()).into_soap_fault()
+                    })?;
+                    let lv = level.take().ok_or_else(|| {
+                        OnvifError::InvalidArgs("Missing UserLevel in User".into())
+                            .into_soap_fault()
+                    })?;
+                    users.push(OnvifUser {
+                        username: u,
+                        password: std::mem::take(&mut password),
+                        level: lv,
+                    });
+                    in_user = false;
+                } else if let Some(field) = cur_field.take() {
+                    match field {
+                        "Username" => username = Some(cur_buf.trim().to_string()),
+                        "Password" => password = cur_buf.clone(),
+                        "UserLevel" => {
+                            level = Some(UserLevel::from_onvif_str(&cur_buf).ok_or_else(|| {
+                                OnvifError::InvalidArgs(format!(
+                                    "Invalid UserLevel '{}'",
+                                    cur_buf.trim()
+                                ))
+                                .into_soap_fault()
+                            })?);
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            (_, Event::Eof) => break,
+            _ => {}
+        }
+    }
+    Ok(users)
 }

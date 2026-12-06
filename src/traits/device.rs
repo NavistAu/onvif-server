@@ -1,3 +1,4 @@
+use crate::auth::OnvifUser;
 use crate::error::{not_implemented, OnvifError};
 use crate::generated::types::{
     DeviceInfo, HostnameInformation, NetworkInterface, Scope, ScopeDefinition,
@@ -48,6 +49,67 @@ pub trait DeviceService: Send + Sync + 'static {
 
     /// Returns network interface configurations.
     async fn get_network_interfaces(&self) -> Result<Vec<NetworkInterface>, OnvifError> {
+        not_implemented()
+    }
+
+    /// Sets the device hostname (`SetHostname`).
+    async fn set_hostname(&self, _name: String) -> Result<(), OnvifError> {
+        not_implemented()
+    }
+
+    /// Replaces all configurable discovery scopes (`SetScopes`).
+    async fn set_scopes(&self, _scopes: Vec<String>) -> Result<(), OnvifError> {
+        not_implemented()
+    }
+
+    /// Adds configurable discovery scopes (`AddScopes`).
+    async fn add_scopes(&self, _scopes: Vec<String>) -> Result<(), OnvifError> {
+        not_implemented()
+    }
+
+    /// Removes configurable discovery scopes, returning the removed items (`RemoveScopes`).
+    async fn remove_scopes(&self, _scopes: Vec<String>) -> Result<Vec<String>, OnvifError> {
+        not_implemented()
+    }
+
+    /// Sets the WS-Discovery mode (`SetDiscoveryMode`: true = Discoverable, false = NonDiscoverable).
+    async fn set_discovery_mode(&self, _discoverable: bool) -> Result<(), OnvifError> {
+        not_implemented()
+    }
+
+    /// Sets the system date/time configuration (`SetSystemDateAndTime`).
+    async fn set_system_date_and_time(
+        &self,
+        _date_time_type: String,
+        _daylight_savings: bool,
+        _tz: Option<String>,
+        _utc_datetime: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> Result<(), OnvifError> {
+        not_implemented()
+    }
+
+    /// Reboots the device and returns a status message (`SystemReboot`).
+    async fn system_reboot(&self) -> Result<String, OnvifError> {
+        not_implemented()
+    }
+
+    /// Lists device users (passwords are never emitted in `GetUsersResponse`).
+    async fn get_users(&self) -> Result<Vec<OnvifUser>, OnvifError> {
+        not_implemented()
+    }
+
+    /// Creates one or more device user accounts (`CreateUsers`).
+    async fn create_users(&self, _users: Vec<OnvifUser>) -> Result<(), OnvifError> {
+        not_implemented()
+    }
+
+    /// Deletes one or more device user accounts by username (`DeleteUsers`).
+    async fn delete_users(&self, _usernames: Vec<String>) -> Result<(), OnvifError> {
+        not_implemented()
+    }
+
+    /// Updates one or more existing device user accounts (`SetUser`).
+    async fn set_user(&self, _users: Vec<OnvifUser>) -> Result<(), OnvifError> {
         not_implemented()
     }
 }

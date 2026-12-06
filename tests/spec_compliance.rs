@@ -627,3 +627,161 @@ async fn http_digest_and_onvif_access_classes_enforced() {
         .await;
     assert_eq!(res_ok.status_code(), 200, "{}", res_ok.text());
 }
+
+#[tokio::test]
+async fn device_mutating_profile_s_operations() {
+    use onvif_server::OnvifUser;
+
+    #[derive(Clone, Default)]
+    struct MutableDevice {
+        hostname: Arc<Mutex<String>>,
+        scopes: Arc<Mutex<Vec<String>>>,
+        users: Arc<Mutex<Vec<OnvifUser>>>,
+    }
+
+    #[async_trait]
+    impl DeviceService for MutableDevice {
+        async fn set_hostname(&self, name: String) -> Result<(), OnvifError> {
+            *self.hostname.lock().unwrap() = name;
+            Ok(())
+        }
+        async fn set_scopes(&self, scopes: Vec<String>) -> Result<(), OnvifError> {
+            *self.scopes.lock().unwrap() = scopes;
+            Ok(())
+        }
+        async fn add_scopes(&self, scopes: Vec<String>) -> Result<(), OnvifError> {
+            self.scopes.lock().unwrap().extend(scopes);
+            Ok(())
+        }
+        async fn remove_scopes(&self, scopes: Vec<String>) -> Result<Vec<String>, OnvifError> {
+            let mut cur = self.scopes.lock().unwrap();
+            let mut removed = Vec::new();
+            for s in scopes {
+                if let Some(pos) = cur.iter().position(|x| x == &s) {
+                    removed.push(cur.remove(pos));
+                }
+            }
+            Ok(removed)
+        }
+        async fn set_discovery_mode(&self, _discoverable: bool) -> Result<(), OnvifError> {
+            Ok(())
+        }
+        async fn set_system_date_and_time(
+            &self,
+            _dt_type: String,
+            _dst: bool,
+            _tz: Option<String>,
+            _utc: Option<chrono::DateTime<chrono::Utc>>,
+        ) -> Result<(), OnvifError> {
+            Ok(())
+        }
+        async fn system_reboot(&self) -> Result<String, OnvifError> {
+            Ok("Rebooting in 5 seconds".into())
+        }
+        async fn get_users(&self) -> Result<Vec<OnvifUser>, OnvifError> {
+            Ok(self.users.lock().unwrap().clone())
+        }
+        async fn create_users(&self, users: Vec<OnvifUser>) -> Result<(), OnvifError> {
+            self.users.lock().unwrap().extend(users);
+            Ok(())
+        }
+        async fn set_user(&self, users: Vec<OnvifUser>) -> Result<(), OnvifError> {
+            let mut cur = self.users.lock().unwrap();
+            for u in users {
+                if let Some(slot) = cur.iter_mut().find(|x| x.username == u.username) {
+                    *slot = u;
+                }
+            }
+            Ok(())
+        }
+        async fn delete_users(&self, usernames: Vec<String>) -> Result<(), OnvifError> {
+            self.users
+                .lock()
+                .unwrap()
+                .retain(|u| !usernames.contains(&u.username));
+            Ok(())
+        }
+    }
+
+    let dev = MutableDevice::default();
+    let handler = onvif_server::DeviceServiceHandler::new(
+        Arc::new(dev.clone()),
+        "http://127.0.0.1:8080/onvif/device_service",
+        "",
+        "",
+        "",
+        "",
+    );
+
+    // SetHostname
+    let r = handler
+        .handle(Bytes::from_static(
+            br#"<tds:SetHostname xmlns:tds="http://www.onvif.org/ver10/device/wsdl"><tds:Name>cam-01</tds:Name></tds:SetHostname>"#,
+        ))
+        .await
+        .unwrap();
+    assert!(std::str::from_utf8(&r).unwrap().contains("SetHostnameResponse"));
+    assert_eq!(*dev.hostname.lock().unwrap(), "cam-01");
+
+    // SetScopes / AddScopes / RemoveScopes
+    handler
+        .handle(Bytes::from_static(
+            br#"<tds:SetScopes xmlns:tds="http://www.onvif.org/ver10/device/wsdl"><tds:Scopes>onvif://www.onvif.org/name/Cam1</tds:Scopes></tds:SetScopes>"#,
+        ))
+        .await
+        .unwrap();
+    handler
+        .handle(Bytes::from_static(
+            br#"<tds:AddScopes xmlns:tds="http://www.onvif.org/ver10/device/wsdl"><tds:ScopeItem>onvif://www.onvif.org/location/Lab</tds:ScopeItem></tds:AddScopes>"#,
+        ))
+        .await
+        .unwrap();
+    let rem = handler
+        .handle(Bytes::from_static(
+            br#"<tds:RemoveScopes xmlns:tds="http://www.onvif.org/ver10/device/wsdl"><tds:ScopeItem>onvif://www.onvif.org/location/Lab</tds:ScopeItem></tds:RemoveScopes>"#,
+        ))
+        .await
+        .unwrap();
+    assert!(std::str::from_utf8(&rem)
+        .unwrap()
+        .contains("onvif://www.onvif.org/location/Lab"));
+
+    // CreateUsers / GetUsers (never leaks Password) / SetUser / DeleteUsers
+    handler
+        .handle(Bytes::from_static(
+            br#"<tds:CreateUsers xmlns:tds="http://www.onvif.org/ver10/device/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema">
+                <tds:User><tt:Username>alice</tt:Username><tt:Password>supersecret</tt:Password><tt:UserLevel>Operator</tt:UserLevel></tds:User>
+            </tds:CreateUsers>"#,
+        ))
+        .await
+        .unwrap();
+    let gu = handler
+        .handle(Bytes::from_static(
+            br#"<tds:GetUsers xmlns:tds="http://www.onvif.org/ver10/device/wsdl"/>"#,
+        ))
+        .await
+        .unwrap();
+    let gu_str = std::str::from_utf8(&gu).unwrap();
+    assert!(gu_str.contains("<tt:Username>alice</tt:Username>"), "{gu_str}");
+    assert!(gu_str.contains("<tt:UserLevel>Operator</tt:UserLevel>"), "{gu_str}");
+    assert!(!gu_str.contains("supersecret"), "GetUsers must not leak passwords");
+
+    handler
+        .handle(Bytes::from_static(
+            br#"<tds:DeleteUsers xmlns:tds="http://www.onvif.org/ver10/device/wsdl"><tds:Username>alice</tds:Username></tds:DeleteUsers>"#,
+        ))
+        .await
+        .unwrap();
+    assert!(dev.users.lock().unwrap().is_empty());
+
+    // SystemReboot
+    let reb = handler
+        .handle(Bytes::from_static(
+            br#"<tds:SystemReboot xmlns:tds="http://www.onvif.org/ver10/device/wsdl"/>"#,
+        ))
+        .await
+        .unwrap();
+    assert!(std::str::from_utf8(&reb)
+        .unwrap()
+        .contains("Rebooting in 5 seconds"));
+}
