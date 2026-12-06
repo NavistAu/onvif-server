@@ -154,6 +154,7 @@ impl OnvifServer {
             .map(|(u, p)| (u.clone(), p.clone()));
 
         // Helper macro: builds a soap_server::ServerBuilder for a given WSDL/path,
+        // enforces SOAP 1.2 (ONVIF Core §5.1), registers WS-Addressing understood headers,
         // attaches auth only when credentials are configured, then calls .build().
         macro_rules! build_service {
             ($wsdl_bytes:expr, $path:expr, $handler:expr, $bypass_iter:expr) => {{
@@ -162,6 +163,14 @@ impl OnvifServer {
                     EmbeddedWsdlLoader,
                 )
                 .path($path)
+                .require_soap12()
+                .understood_header("http://www.w3.org/2005/08/addressing", "Action")
+                .understood_header("http://www.w3.org/2005/08/addressing", "To")
+                .understood_header("http://www.w3.org/2005/08/addressing", "MessageID")
+                .understood_header("http://www.w3.org/2005/08/addressing", "ReplyTo")
+                .understood_header("http://schemas.xmlsoap.org/ws/2004/08/addressing", "Action")
+                .understood_header("http://schemas.xmlsoap.org/ws/2004/08/addressing", "To")
+                .understood_header("http://schemas.xmlsoap.org/ws/2004/08/addressing", "MessageID")
                 .default_handler($handler)
                 .auth_bypass($bypass_iter);
 
@@ -192,14 +201,19 @@ impl OnvifServer {
         let mut router = soap_svc.into_router();
 
         // Mount optional services — only when registered.
+        // ONVIF Core §5.9.1: GetServiceCapabilities is PRE_AUTH on all services.
+        let has_ptz = self.ptz_service.is_some();
         if let Some(media_svc) = self.media_service {
-            let media_handler =
-                MediaServiceHandler::new(media_svc, media_xaddr.as_deref().unwrap_or_default());
+            let media_handler = MediaServiceHandler::new_with_ptz(
+                media_svc,
+                media_xaddr.as_deref().unwrap_or_default(),
+                has_ptz,
+            );
             let media_soap_svc = build_service!(
                 include_bytes!("../wsdl/media.wsdl"),
                 "/onvif/media_service",
                 media_handler,
-                std::iter::empty::<String>()
+                ["GetServiceCapabilities"]
             );
             router = router.merge(media_soap_svc.into_router());
         }
@@ -210,7 +224,7 @@ impl OnvifServer {
                 include_bytes!("../wsdl/ptz.wsdl"),
                 "/onvif/ptz_service",
                 ptz_handler,
-                std::iter::empty::<String>()
+                ["GetServiceCapabilities"]
             );
             router = router.merge(ptz_soap_svc.into_router());
         }
@@ -221,7 +235,7 @@ impl OnvifServer {
                 include_bytes!("../wsdl/imaging.wsdl"),
                 "/onvif/imaging_service",
                 imaging_handler,
-                std::iter::empty::<String>()
+                ["GetServiceCapabilities"]
             );
             router = router.merge(imaging_soap_svc.into_router());
         }
@@ -233,7 +247,7 @@ impl OnvifServer {
                 include_bytes!("../wsdl/events.wsdl"),
                 "/onvif/events_service",
                 events_handler,
-                std::iter::empty::<String>()
+                ["GetServiceCapabilities"]
             );
             router = router.merge(events_soap_svc.into_router());
         }
@@ -278,9 +292,26 @@ impl OnvifServer {
         #[cfg(feature = "discovery")]
         {
             let xaddr_for_disc = disc_xaddr.clone();
+            let scopes = match &self.device_service {
+                Some(dev) => match dev.get_scopes().await {
+                    Ok(s) if !s.is_empty() => s.into_iter().map(|sc| sc.scope_item).collect(),
+                    _ => crate::discovery::DEFAULT_DISCOVERY_SCOPES
+                        .iter()
+                        .map(|s| s.to_string())
+                        .collect(),
+                },
+                None => crate::discovery::DEFAULT_DISCOVERY_SCOPES
+                    .iter()
+                    .map(|s| s.to_string())
+                    .collect(),
+            };
             tokio::spawn(async move {
-                if let Err(e) =
-                    crate::discovery::run_discovery_with_uuid(xaddr_for_disc, disc_uuid).await
+                if let Err(e) = crate::discovery::run_discovery_with_config(
+                    xaddr_for_disc,
+                    disc_uuid,
+                    scopes,
+                )
+                .await
                 {
                     eprintln!("[discovery] task exited: {e}");
                 }
@@ -320,9 +351,17 @@ pub struct OnvifServerBuilder {
 impl OnvifServerBuilder {
     fn new() -> Self {
         let mut auth_bypass = HashSet::new();
-        // ONVIF spec requires GetSystemDateAndTime to be accessible without auth
-        // so clients can synchronise their clocks before authenticating.
-        auth_bypass.insert("GetSystemDateAndTime".to_string());
+        // ONVIF Core Specification §5.9.1 (PRE_AUTH Access Class):
+        // These Device Management operations MUST succeed without authentication.
+        for op in [
+            "GetSystemDateAndTime",
+            "GetServices",
+            "GetCapabilities",
+            "GetServiceCapabilities",
+            "GetWsdlUrl",
+        ] {
+            auth_bypass.insert(op.to_string());
+        }
 
         Self {
             port: 8080,
