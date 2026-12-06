@@ -66,6 +66,24 @@ pub fn resolve(name: &str) -> (Vec<MaskRule>, Vec<AttrMaskRule>) {
                 MaskRule::new(
                     "Envelope/Body/GetSystemDateAndTimeResponse/SystemDateAndTime/UTCDateTime/Date/Day",
                 ),
+                MaskRule::new(
+                    "Envelope/Body/GetSystemDateAndTimeResponse/SystemDateAndTime/LocalDateTime/Time/Hour",
+                ),
+                MaskRule::new(
+                    "Envelope/Body/GetSystemDateAndTimeResponse/SystemDateAndTime/LocalDateTime/Time/Minute",
+                ),
+                MaskRule::new(
+                    "Envelope/Body/GetSystemDateAndTimeResponse/SystemDateAndTime/LocalDateTime/Time/Second",
+                ),
+                MaskRule::new(
+                    "Envelope/Body/GetSystemDateAndTimeResponse/SystemDateAndTime/LocalDateTime/Date/Year",
+                ),
+                MaskRule::new(
+                    "Envelope/Body/GetSystemDateAndTimeResponse/SystemDateAndTime/LocalDateTime/Date/Month",
+                ),
+                MaskRule::new(
+                    "Envelope/Body/GetSystemDateAndTimeResponse/SystemDateAndTime/LocalDateTime/Date/Day",
+                ),
             ],
             vec![],
         ),
@@ -101,8 +119,20 @@ pub fn resolve(name: &str) -> (Vec<MaskRule>, Vec<AttrMaskRule>) {
         // Real path (local names):
         //   Envelope/Body/CreatePullPointSubscriptionResponse/SubscriptionReference/ReferenceParameters/SubscriptionId
         "subscription_id" => (
+            vec![
+                MaskRule::new(
+                    "Envelope/Body/CreatePullPointSubscriptionResponse/SubscriptionReference/ReferenceParameters/SubscriptionId",
+                ),
+                MaskRule::new(
+                    "Envelope/Body/CreatePullPointSubscriptionResponse/SubscriptionReference/Address",
+                ),
+            ],
+            vec![],
+        ),
+
+        "wsrf_timestamp" => (
             vec![MaskRule::new(
-                "Envelope/Body/CreatePullPointSubscriptionResponse/SubscriptionReference/ReferenceParameters/SubscriptionId",
+                "Envelope/Body/Fault/Detail/ResourceUnknownFault/Timestamp",
             )],
             vec![],
         ),
@@ -192,8 +222,8 @@ mod tests {
         let (t, _a) = resolve("system_datetime");
         assert_eq!(
             t.len(),
-            6,
-            "system_datetime must have 6 rules (H/M/S Y/Mo/D)"
+            12,
+            "system_datetime must have 12 rules (UTC + Local H/M/S Y/Mo/D)"
         );
     }
 

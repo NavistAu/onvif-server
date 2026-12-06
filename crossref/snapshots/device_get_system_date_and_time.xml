@@ -2,10 +2,14 @@
   <n0:SystemDateAndTime>
     <n1:DateTimeType>Manual</n1:DateTimeType>
     <n1:DaylightSavings>false</n1:DaylightSavings>
-    <n1:TimeZone><n1:TZ>UTC</n1:TZ></n1:TimeZone>
+    <n1:TimeZone><n1:TZ>UTC0</n1:TZ></n1:TimeZone>
     <n1:UTCDateTime>
       <n1:Time><n1:Hour>__MASKED__</n1:Hour><n1:Minute>__MASKED__</n1:Minute><n1:Second>__MASKED__</n1:Second></n1:Time>
       <n1:Date><n1:Year>__MASKED__</n1:Year><n1:Month>__MASKED__</n1:Month><n1:Day>__MASKED__</n1:Day></n1:Date>
     </n1:UTCDateTime>
+    <n1:LocalDateTime>
+      <n1:Time><n1:Hour>__MASKED__</n1:Hour><n1:Minute>__MASKED__</n1:Minute><n1:Second>__MASKED__</n1:Second></n1:Time>
+      <n1:Date><n1:Year>__MASKED__</n1:Year><n1:Month>__MASKED__</n1:Month><n1:Day>__MASKED__</n1:Day></n1:Date>
+    </n1:LocalDateTime>
   </n0:SystemDateAndTime>
 </n0:GetSystemDateAndTimeResponse></n2:Body></n2:Envelope>
