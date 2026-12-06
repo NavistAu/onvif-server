@@ -91,6 +91,7 @@
 //! onvif-server = { version = "0.1", features = ["discovery"] }
 //! ```
 
+pub mod auth;
 mod constants;
 pub mod discovery;
 mod error;
@@ -100,6 +101,7 @@ pub mod service;
 pub mod traits;
 mod wsdl_loader;
 
+pub use auth::{OnvifUser, UserLevel};
 pub use constants::*;
 pub use error::OnvifError;
 pub use generated::{

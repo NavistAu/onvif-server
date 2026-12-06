@@ -80,6 +80,9 @@ impl PTZService for TestCam {
         *self.last_relative_move.lock().unwrap() = Some((pan, tilt, zoom));
         Ok(())
     }
+    async fn stop(&self, _profile: &str, _pan_tilt: bool, _zoom: bool) -> Result<(), OnvifError> {
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -468,4 +471,159 @@ fn discovery_probe_filtering_and_profile_s_scope_and_app_sequence() {
     );
     let parsed_res = parse_resolve_message(resolve_xml.as_bytes()).expect("valid resolve");
     assert_eq!(parsed_res.endpoint_address, format!("urn:uuid:{dev_uuid}"));
+}
+
+#[tokio::test]
+async fn http_digest_and_onvif_access_classes_enforced() {
+    use onvif_server::UserLevel;
+
+    let cam = TestCam::default();
+    let router = OnvifServer::builder()
+        .port(8080)
+        .advertised_host("127.0.0.1")
+        .device_service(cam.clone())
+        .ptz_service(cam)
+        .user("viewer", "viewpw", UserLevel::User)
+        .user("op", "oppw", UserLevel::Operator)
+        .build()
+        .unwrap()
+        .into_router()
+        .unwrap();
+
+    let server = TestServer::new(router);
+
+    // 1. Unauthenticated GetDeviceInformation returns WWW-Authenticate: Digest realm="ONVIF"
+    let info_req = r#"<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope">
+        <env:Body><tds:GetDeviceInformation xmlns:tds="http://www.onvif.org/ver10/device/wsdl"/></env:Body>
+    </env:Envelope>"#;
+    let res1 = server
+        .post("/onvif/device_service")
+        .content_type("application/soap+xml; charset=utf-8")
+        .bytes(Bytes::from(info_req))
+        .await;
+    assert_eq!(res1.status_code(), 400);
+    let www_auth = res1
+        .headers()
+        .get("www-authenticate")
+        .expect("WWW-Authenticate header present")
+        .to_str()
+        .unwrap()
+        .to_string();
+    let dev_nonce = www_auth
+        .split("nonce=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+
+    // 2. User-level account succeeds on READ_SYSTEM GetDeviceInformation via HTTP Digest
+    let digest_info = soap_server::http_digest::compute_digest_response(
+        "SHA-256",
+        "viewer",
+        "ONVIF",
+        "viewpw",
+        "POST",
+        "/onvif/device_service",
+        dev_nonce,
+        Some("auth"),
+        Some("00000001"),
+        Some("cnonce1"),
+    )
+    .unwrap();
+    let res2 = server
+        .post("/onvif/device_service")
+        .content_type("application/soap+xml; charset=utf-8")
+        .add_header(
+            "authorization",
+            &format!(
+                "Digest username=\"viewer\", realm=\"ONVIF\", nonce=\"{dev_nonce}\", uri=\"/onvif/device_service\", qop=auth, nc=00000001, cnonce=\"cnonce1\", response=\"{digest_info}\", algorithm=SHA-256"
+            ),
+        )
+        .bytes(Bytes::from(info_req))
+        .await;
+    assert_eq!(res2.status_code(), 200, "{}", res2.text());
+
+    // 3. Get PTZ service nonce
+    let stop_req = r#"<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope">
+        <env:Body><tptz:Stop xmlns:tptz="http://www.onvif.org/ver20/ptz/wsdl"><tptz:ProfileToken>profile_0</tptz:ProfileToken></tptz:Stop></env:Body>
+    </env:Envelope>"#;
+    let ptz_challenge = server
+        .post("/onvif/ptz_service")
+        .content_type("application/soap+xml; charset=utf-8")
+        .bytes(Bytes::from(stop_req))
+        .await;
+    let ptz_www = ptz_challenge
+        .headers()
+        .get("www-authenticate")
+        .unwrap()
+        .to_str()
+        .unwrap()
+        .to_string();
+    let ptz_nonce = ptz_www
+        .split("nonce=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap();
+
+    // 4. User-level account rejected with ter:NotAuthorized on ACTUATE PTZ Stop
+    let digest_viewer_stop = soap_server::http_digest::compute_digest_response(
+        "MD5",
+        "viewer",
+        "ONVIF",
+        "viewpw",
+        "POST",
+        "/onvif/ptz_service",
+        ptz_nonce,
+        Some("auth"),
+        Some("00000001"),
+        Some("cnonce2"),
+    )
+    .unwrap();
+    let res_denied = server
+        .post("/onvif/ptz_service")
+        .content_type("application/soap+xml; charset=utf-8")
+        .add_header(
+            "authorization",
+            &format!(
+                "Digest username=\"viewer\", realm=\"ONVIF\", nonce=\"{ptz_nonce}\", uri=\"/onvif/ptz_service\", qop=auth, nc=00000001, cnonce=\"cnonce2\", response=\"{digest_viewer_stop}\", algorithm=MD5"
+            ),
+        )
+        .bytes(Bytes::from(stop_req))
+        .await;
+    assert_eq!(res_denied.status_code(), 401);
+    assert!(
+        res_denied.text().contains("NotAuthorized"),
+        "expected ter:NotAuthorized, got: {}",
+        res_denied.text()
+    );
+
+    // 5. Operator-level account succeeds on ACTUATE PTZ Stop
+    let digest_op_stop = soap_server::http_digest::compute_digest_response(
+        "MD5",
+        "op",
+        "ONVIF",
+        "oppw",
+        "POST",
+        "/onvif/ptz_service",
+        ptz_nonce,
+        Some("auth"),
+        Some("00000002"),
+        Some("cnonce3"),
+    )
+    .unwrap();
+    let res_ok = server
+        .post("/onvif/ptz_service")
+        .content_type("application/soap+xml; charset=utf-8")
+        .add_header(
+            "authorization",
+            &format!(
+                "Digest username=\"op\", realm=\"ONVIF\", nonce=\"{ptz_nonce}\", uri=\"/onvif/ptz_service\", qop=auth, nc=00000002, cnonce=\"cnonce3\", response=\"{digest_op_stop}\", algorithm=MD5"
+            ),
+        )
+        .bytes(Bytes::from(stop_req))
+        .await;
+    assert_eq!(res_ok.status_code(), 200, "{}", res_ok.text());
 }

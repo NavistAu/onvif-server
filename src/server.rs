@@ -1,6 +1,9 @@
 // Server implementation — builder skeleton wired in plan 03; actual server start in phase 2
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+
+use crate::auth::{required_access_level, OnvifUser, UserLevel};
+use crate::error::OnvifError;
 
 use crate::service::device::DeviceServiceHandler;
 use crate::service::events::EventServiceHandler;
@@ -43,6 +46,7 @@ pub struct OnvifServer {
     pub(crate) port: u16,
     pub(crate) username: Option<String>,
     pub(crate) password: Option<String>,
+    pub(crate) users: Vec<OnvifUser>,
     pub(crate) device_service: Option<Arc<dyn DeviceService>>,
     pub(crate) media_service: Option<Arc<dyn MediaService>>,
     pub(crate) ptz_service: Option<Arc<dyn PTZService>>,
@@ -147,15 +151,31 @@ impl OnvifServer {
         );
 
         let auth_bypass = self.auth_bypass;
-        let credentials = self
-            .username
-            .as_ref()
-            .zip(self.password.as_ref())
-            .map(|(u, p)| (u.clone(), p.clone()));
+        // Build unified user table: any `.user(...)` entries plus `.auth(u, p)` as Administrator.
+        let mut user_map: HashMap<String, OnvifUser> = HashMap::new();
+        if let Some((u, p)) = self.username.as_ref().zip(self.password.as_ref()) {
+            user_map.insert(
+                u.clone(),
+                OnvifUser {
+                    username: u.clone(),
+                    password: p.clone(),
+                    level: UserLevel::Administrator,
+                },
+            );
+        }
+        for user in self.users {
+            user_map.insert(user.username.clone(), user);
+        }
+        let users_arc = if user_map.is_empty() {
+            None
+        } else {
+            Some(Arc::new(user_map))
+        };
 
         // Helper macro: builds a soap_server::ServerBuilder for a given WSDL/path,
         // enforces SOAP 1.2 (ONVIF Core §5.1), registers WS-Addressing understood headers,
-        // attaches auth only when credentials are configured, then calls .build().
+        // attaches WS-Security + HTTP Digest auth and ONVIF Access Class authorization
+        // when credentials are configured, then calls .build().
         macro_rules! build_service {
             ($wsdl_bytes:expr, $path:expr, $handler:expr, $bypass_iter:expr) => {{
                 let mut b = soap_server::ServerBuilder::from_wsdl_bytes_with_loader(
@@ -174,16 +194,26 @@ impl OnvifServer {
                 .default_handler($handler)
                 .auth_bypass($bypass_iter);
 
-                if let Some((ref u, ref p)) = credentials {
-                    let u = u.clone();
-                    let p = p.clone();
-                    b = b.auth(move |user: &str| -> Option<String> {
-                        if user == u {
-                            Some(p.clone())
-                        } else {
-                            None
-                        }
-                    });
+                if let Some(ref users) = users_arc {
+                    let users_for_auth = Arc::clone(users);
+                    let users_for_authz = Arc::clone(users);
+                    b = b
+                        .auth(move |user: &str| -> Option<String> {
+                            users_for_auth.get(user).map(|u| u.password.clone())
+                        })
+                        .http_digest_realm("ONVIF")
+                        .operation_authorizer(move |user: &str, op: &str| {
+                            let required = required_access_level(op);
+                            let actual = users_for_authz
+                                .get(user)
+                                .map(|u| u.level)
+                                .unwrap_or(UserLevel::Anonymous);
+                            if actual >= required {
+                                Ok(())
+                            } else {
+                                Err(OnvifError::NotAuthorized.into_soap_fault())
+                            }
+                        });
                 }
 
                 b.build()
@@ -338,6 +368,7 @@ pub struct OnvifServerBuilder {
     pub(crate) port: u16,
     pub(crate) username: Option<String>,
     pub(crate) password: Option<String>,
+    pub(crate) users: Vec<OnvifUser>,
     pub(crate) device_service: Option<Arc<dyn DeviceService>>,
     pub(crate) media_service: Option<Arc<dyn MediaService>>,
     pub(crate) ptz_service: Option<Arc<dyn PTZService>>,
@@ -367,6 +398,7 @@ impl OnvifServerBuilder {
             port: 8080,
             username: None,
             password: None,
+            users: Vec::new(),
             device_service: None,
             media_service: None,
             ptz_service: None,
@@ -401,6 +433,20 @@ impl OnvifServerBuilder {
     pub fn auth(mut self, username: &str, password: &str) -> Self {
         self.username = Some(username.to_string());
         self.password = Some(password.to_string());
+        self
+    }
+
+    /// Add a user account with an explicit ONVIF Access Class ([`UserLevel`]).
+    ///
+    /// Multiple users can be registered (e.g. an `Administrator`, an `Operator`, and a
+    /// read-only `User`). Both WS-Security `UsernameToken` and HTTP Digest (`MD5`/`SHA-256`)
+    /// are enabled automatically whenever at least one user is configured.
+    pub fn user(mut self, username: &str, password: &str, level: UserLevel) -> Self {
+        self.users.push(OnvifUser {
+            username: username.to_string(),
+            password: password.to_string(),
+            level,
+        });
         self
     }
 
@@ -480,6 +526,7 @@ impl OnvifServerBuilder {
             port: self.port,
             username: self.username,
             password: self.password,
+            users: self.users,
             device_service: self.device_service,
             media_service: self.media_service,
             ptz_service: self.ptz_service,
