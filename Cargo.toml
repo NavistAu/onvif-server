@@ -39,7 +39,7 @@ discovery = ["socket2"]
 # so a published onvif-server resolves to the latest 0.1.x of soap-server on crates.io.
 # Publish order: soap-server must be on crates.io before this crate.
 soap-server = { version = "0.1.0", path = "../soap-server" }
-tokio = { version = "1", features = ["rt", "net", "sync"] }
+tokio = { version = "1", features = ["rt", "net", "sync", "time"] }
 axum = "0.8"
 async-trait = "0.1"
 thiserror = "2"

@@ -117,6 +117,7 @@ pub use service::media::MediaServiceHandler;
 pub use service::ptz::PTZServiceHandler;
 pub use soap_server::WsdlError;
 pub use soap_server::WsdlLoader;
+pub use traits::events::OnvifEvent;
 pub use traits::{DeviceService, EventService, ImagingService, MediaService, PTZService};
 pub use wsdl_loader::EmbeddedWsdlLoader;
 

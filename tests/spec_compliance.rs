@@ -939,3 +939,111 @@ async fn media_mutating_profile_s_operations() {
         Some("rec_1")
     );
 }
+
+#[tokio::test]
+async fn events_long_polling_and_synchronization_point_deliver_notifications() {
+    use onvif_server::OnvifEvent;
+
+    struct LiveEvents {
+        tx: tokio::sync::broadcast::Sender<OnvifEvent>,
+    }
+
+    #[async_trait]
+    impl EventService for LiveEvents {
+        async fn get_event_properties(&self) -> Result<(), OnvifError> {
+            Ok(())
+        }
+        fn subscribe(&self) -> Option<tokio::sync::broadcast::Receiver<OnvifEvent>> {
+            Some(self.tx.subscribe())
+        }
+        async fn synchronization_events(&self) -> Vec<OnvifEvent> {
+            vec![OnvifEvent {
+                topic: "tns1:RuleEngine/CellMotionDetector/Motion".into(),
+                property_operation: Some("Initialized".into()),
+                source: vec![("VideoSourceConfigurationToken".into(), "vsc_0".into())],
+                data: vec![("IsMotion".into(), "false".into())],
+                utc_time: chrono::Utc::now(),
+            }]
+        }
+    }
+
+    let (tx, _rx) = tokio::sync::broadcast::channel(16);
+    let handler = Arc::new(onvif_server::EventServiceHandler::new(
+        Arc::new(LiveEvents { tx: tx.clone() }),
+        "http://127.0.0.1:8080/onvif/events_service",
+    ));
+
+    // 1. CreatePullPointSubscription
+    let sub_resp = handler
+        .handle(Bytes::from_static(
+            br#"<tev:CreatePullPointSubscription xmlns:tev="http://www.onvif.org/ver10/events/wsdl"/>"#,
+        ))
+        .await
+        .unwrap();
+    let sub_xml = std::str::from_utf8(&sub_resp).unwrap();
+    let sub_id = sub_xml
+        .split("<tev:SubscriptionId>")
+        .nth(1)
+        .unwrap()
+        .split("</tev:SubscriptionId>")
+        .next()
+        .unwrap()
+        .to_string();
+    let sub_hdr = Bytes::from(format!(
+        r#"<tev:SubscriptionId xmlns:tev="http://www.onvif.org/ver10/events/wsdl">{sub_id}</tev:SubscriptionId>"#
+    ));
+
+    // 2. SetSynchronizationPoint enqueues Initialized event, delivered immediately by PullMessages
+    handler
+        .handle_with_headers(
+            Bytes::from_static(
+                br#"<tev:SetSynchronizationPoint xmlns:tev="http://www.onvif.org/ver10/events/wsdl"/>"#,
+            ),
+            std::slice::from_ref(&sub_hdr),
+        )
+        .await
+        .unwrap();
+
+    let pull1 = handler
+        .handle_with_headers(
+            Bytes::from_static(
+                br#"<tev:PullMessages xmlns:tev="http://www.onvif.org/ver10/events/wsdl"><tev:Timeout>PT1S</tev:Timeout><tev:MessageLimit>10</tev:MessageLimit></tev:PullMessages>"#,
+            ),
+            std::slice::from_ref(&sub_hdr),
+        )
+        .await
+        .unwrap();
+    let pull1_xml = std::str::from_utf8(&pull1).unwrap();
+    assert!(pull1_xml.contains("<wsnt:NotificationMessage>"), "{pull1_xml}");
+    assert!(pull1_xml.contains(r#"PropertyOperation="Initialized""#), "{pull1_xml}");
+    assert!(pull1_xml.contains(r#"Name="IsMotion" Value="false""#), "{pull1_xml}");
+
+    // 3. Long-poll PullMessages wakes up immediately when a live event is published
+    let h_clone = Arc::clone(&handler);
+    let hdr_clone = sub_hdr.clone();
+    let pull_task = tokio::spawn(async move {
+        h_clone
+            .handle_with_headers(
+                Bytes::from_static(
+                    br#"<tev:PullMessages xmlns:tev="http://www.onvif.org/ver10/events/wsdl"><tev:Timeout>PT5S</tev:Timeout><tev:MessageLimit>10</tev:MessageLimit></tev:PullMessages>"#,
+                ),
+                &[hdr_clone],
+            )
+            .await
+            .unwrap()
+    });
+
+    tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+    let _ = tx.send(OnvifEvent {
+        topic: "tns1:RuleEngine/CellMotionDetector/Motion".into(),
+        property_operation: Some("Changed".into()),
+        source: vec![("VideoSourceConfigurationToken".into(), "vsc_0".into())],
+        data: vec![("IsMotion".into(), "true".into())],
+        utc_time: chrono::Utc::now(),
+    });
+
+    let pull2 = pull_task.await.unwrap();
+    let pull2_xml = std::str::from_utf8(&pull2).unwrap();
+    assert!(pull2_xml.contains(r#"PropertyOperation="Changed""#), "{pull2_xml}");
+    assert!(pull2_xml.contains(r#"Name="IsMotion" Value="true""#), "{pull2_xml}");
+}

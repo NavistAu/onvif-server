@@ -3,13 +3,15 @@ use bytes::Bytes;
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
 use quick_xml::events::Event;
 use quick_xml::NsReader;
-use soap_server::{escape_text, SoapFault, SoapHandler};
-use std::collections::HashMap;
+use soap_server::{escape_attr, escape_text, SoapFault, SoapHandler};
+use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
+use tokio::sync::broadcast;
 use uuid::Uuid;
 
 use crate::error::OnvifError;
 use crate::service::xml_util::extract_text_ns;
+use crate::traits::events::OnvifEvent;
 use crate::traits::EventService;
 
 /// ONVIF namespaces accepted for event request elements.
@@ -26,6 +28,8 @@ const MAX_PULL_POINTS: usize = 64;
 struct SubscriptionInfo {
     termination_time: DateTime<Utc>,
     lifetime: Duration,
+    pending: Arc<tokio::sync::Mutex<VecDeque<OnvifEvent>>>,
+    rx: Option<Arc<tokio::sync::Mutex<broadcast::Receiver<OnvifEvent>>>>,
 }
 
 pub struct EventServiceHandler {
@@ -332,6 +336,11 @@ impl EventServiceHandler {
 
         let termination = now + lifetime;
 
+        let rx = self
+            .svc
+            .subscribe()
+            .map(|r| Arc::new(tokio::sync::Mutex::new(r)));
+        let pending = Arc::new(tokio::sync::Mutex::new(VecDeque::new()));
         {
             let mut subs = self
                 .subscriptions
@@ -349,6 +358,8 @@ impl EventServiceHandler {
                 SubscriptionInfo {
                     termination_time: termination,
                     lifetime,
+                    pending,
+                    rx,
                 },
             );
         }
@@ -379,14 +390,19 @@ impl EventServiceHandler {
         let sub_id = resolve_subscription_id(body, headers)?;
 
         // Validate optional/required Timeout and MessageLimit if provided.
+        let mut message_limit: usize = 100;
         if let Ok(limit_str) = extract_text_element(body, "MessageLimit") {
-            let limit: i32 = limit_str
-                .parse()
-                .map_err(|_| pull_messages_fault("Invalid MessageLimit"))?;
-            if limit <= 0 {
-                return Err(pull_messages_fault("MessageLimit must be positive"));
+            if !limit_str.is_empty() {
+                let limit: i32 = limit_str
+                    .parse()
+                    .map_err(|_| pull_messages_fault("Invalid MessageLimit"))?;
+                if limit <= 0 {
+                    return Err(pull_messages_fault("MessageLimit must be positive"));
+                }
+                message_limit = (limit as usize).min(100);
             }
         }
+        let mut wait_timeout = std::time::Duration::ZERO;
         if let Ok(timeout_str) = extract_text_element(body, "Timeout") {
             if !timeout_str.is_empty() && timeout_str != "PT0S" {
                 let d = parse_iso8601_duration(&timeout_str)
@@ -394,11 +410,14 @@ impl EventServiceHandler {
                 if d > Duration::seconds(60) {
                     return Err(pull_messages_fault("Timeout exceeds MaxTimeout (PT60S)"));
                 }
+                if let Ok(std_dur) = d.to_std() {
+                    wait_timeout = std_dur;
+                }
             }
         }
 
         let now = Utc::now();
-        let termination_time = {
+        let (termination_time, pending_arc, rx_opt) = {
             let mut subs = self
                 .subscriptions
                 .lock()
@@ -408,7 +427,11 @@ impl EventServiceHandler {
                 Some(info) => {
                     // ONVIF Core §9.5: PullMessages resets/extends TerminationTime on active pull.
                     info.termination_time = now + info.lifetime;
-                    info.termination_time
+                    (
+                        info.termination_time,
+                        Arc::clone(&info.pending),
+                        info.rx.clone(),
+                    )
                 }
                 None => {
                     eprintln!("[onvif-events] PullMessages: unknown or expired subscription");
@@ -417,9 +440,67 @@ impl EventServiceHandler {
             }
         };
 
+        // Collect queued events from synchronization buffer and live broadcast channel.
+        let mut collected: Vec<OnvifEvent> = Vec::new();
+        {
+            let mut pending = pending_arc.lock().await;
+            while collected.len() < message_limit {
+                if let Some(ev) = pending.pop_front() {
+                    collected.push(ev);
+                } else {
+                    break;
+                }
+            }
+        }
+
+        if let Some(rx_arc) = rx_opt {
+            let mut rx = rx_arc.lock().await;
+            // First drain any immediately available broadcast events.
+            while collected.len() < message_limit {
+                match rx.try_recv() {
+                    Ok(ev) => collected.push(ev),
+                    Err(broadcast::error::TryRecvError::Lagged(_)) => continue,
+                    Err(_) => break,
+                }
+            }
+
+            // If no events were ready and a positive Timeout was requested, long-poll.
+            if collected.is_empty() && !wait_timeout.is_zero() {
+                let deadline = tokio::time::Instant::now() + wait_timeout;
+                loop {
+                    let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+                    if remaining.is_zero() {
+                        break;
+                    }
+                    match tokio::time::timeout(remaining, rx.recv()).await {
+                        Ok(Ok(ev)) => {
+                            collected.push(ev);
+                            // Drain any additional already-queued events up to message_limit.
+                            while collected.len() < message_limit {
+                                match rx.try_recv() {
+                                    Ok(more) => collected.push(more),
+                                    Err(broadcast::error::TryRecvError::Lagged(_)) => continue,
+                                    Err(_) => break,
+                                }
+                            }
+                            break;
+                        }
+                        Ok(Err(broadcast::error::RecvError::Lagged(_))) => continue,
+                        Ok(Err(broadcast::error::RecvError::Closed)) | Err(_) => break,
+                    }
+                }
+            }
+        }
+
+        let mut notif_xml = String::new();
+        for ev in &collected {
+            notif_xml.push_str(&format_notification_message(ev));
+        }
+
+        let response_now = Utc::now();
         let xml = format!(
-            r#"<tev:PullMessagesResponse xmlns:tev="http://www.onvif.org/ver10/events/wsdl" xmlns:wsnt="http://docs.oasis-open.org/wsn/b-2"><tev:CurrentTime>{current}</tev:CurrentTime><tev:TerminationTime>{termination}</tev:TerminationTime></tev:PullMessagesResponse>"#,
-            current = now.to_rfc3339_opts(SecondsFormat::Secs, true),
+            r#"<tev:PullMessagesResponse xmlns:tev="http://www.onvif.org/ver10/events/wsdl" xmlns:wsnt="http://docs.oasis-open.org/wsn/b-2"><tev:CurrentTime>{current}</tev:CurrentTime><tev:TerminationTime>{termination}</tev:TerminationTime>{notif_xml}</tev:PullMessagesResponse>"#,
+            current = response_now.to_rfc3339_opts(SecondsFormat::Secs, true),
             termination = termination_time.to_rfc3339_opts(SecondsFormat::Secs, true),
         );
         Ok(Bytes::from(xml))
@@ -431,16 +512,30 @@ impl EventServiceHandler {
         headers: &[Bytes],
     ) -> Result<Bytes, SoapFault> {
         let now = Utc::now();
-        if let Ok(sub_id) = resolve_subscription_id(body, headers) {
+        let pending_arc = if let Ok(sub_id) = resolve_subscription_id(body, headers) {
             let mut subs = self
                 .subscriptions
                 .lock()
                 .map_err(|e| SoapFault::receiver(format!("lock poisoned: {e}")))?;
             subs.retain(|_, info| info.termination_time > now);
-            if !subs.contains_key(&sub_id) {
-                return Err(resource_unknown_fault(now));
+            match subs.get(&sub_id) {
+                Some(info) => Some(Arc::clone(&info.pending)),
+                None => return Err(resource_unknown_fault(now)),
+            }
+        } else {
+            None
+        };
+
+        if let Some(pending_arc) = pending_arc {
+            let sync_events = self.svc.synchronization_events().await;
+            if !sync_events.is_empty() {
+                let mut pending = pending_arc.lock().await;
+                for ev in sync_events {
+                    pending.push_back(ev);
+                }
             }
         }
+
         Ok(Bytes::from_static(
             br#"<tev:SetSynchronizationPointResponse xmlns:tev="http://www.onvif.org/ver10/events/wsdl"/>"#,
         ))
@@ -512,6 +607,45 @@ impl EventServiceHandler {
             br#"<wsnt:UnsubscribeResponse xmlns:wsnt="http://docs.oasis-open.org/wsn/b-2"/>"#,
         ))
     }
+}
+
+fn format_notification_message(ev: &OnvifEvent) -> String {
+    let utc = ev.utc_time.to_rfc3339_opts(SecondsFormat::Secs, true);
+    let prop_attr = match &ev.property_operation {
+        Some(op) => format!(r#" PropertyOperation="{}""#, escape_attr(op)),
+        None => String::new(),
+    };
+
+    let mut source_xml = String::new();
+    if !ev.source.is_empty() {
+        source_xml.push_str("<tt:Source>");
+        for (k, v) in &ev.source {
+            source_xml.push_str(&format!(
+                r#"<tt:SimpleItem Name="{}" Value="{}"/>"#,
+                escape_attr(k),
+                escape_attr(v),
+            ));
+        }
+        source_xml.push_str("</tt:Source>");
+    }
+
+    let mut data_xml = String::new();
+    if !ev.data.is_empty() {
+        data_xml.push_str("<tt:Data>");
+        for (k, v) in &ev.data {
+            data_xml.push_str(&format!(
+                r#"<tt:SimpleItem Name="{}" Value="{}"/>"#,
+                escape_attr(k),
+                escape_attr(v),
+            ));
+        }
+        data_xml.push_str("</tt:Data>");
+    }
+
+    format!(
+        r#"<wsnt:NotificationMessage><wsnt:Topic Dialect="http://www.onvif.org/ver10/tev/topicExpression/ConcreteSet">{topic}</wsnt:Topic><wsnt:Message><tt:Message xmlns:tt="http://www.onvif.org/ver10/schema" UtcTime="{utc}"{prop_attr}>{source_xml}{data_xml}</tt:Message></wsnt:Message></wsnt:NotificationMessage>"#,
+        topic = escape_text(&ev.topic),
+    )
 }
 
 #[cfg(test)]
