@@ -137,6 +137,10 @@ impl OnvifSchemaOracle {
 
     fn validate(&self, service_xsd: &str, xml: &[u8], op_label: &str) {
         if !xmllint_available() {
+            assert!(
+                std::env::var("REQUIRE_XMLLINT").is_err(),
+                "REQUIRE_XMLLINT is set but `xmllint` is not installed on PATH"
+            );
             return;
         }
         let schema_path = self.work_dir.join(format!("{service_xsd}.xsd"));

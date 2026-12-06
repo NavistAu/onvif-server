@@ -8,6 +8,7 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  REQUIRE_XMLLINT: "1"
 
 jobs:
   rust-version:
@@ -120,5 +121,7 @@ jobs:
         with:
           toolchain: ${{ needs.rust-version.outputs.version }}
       - uses: Swatinem/rust-cache@v2
+      - name: Install xmllint (libxml2-utils) for normative XSD oracle
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libxml2-utils
       - name: Run tests
         run: cargo test --workspace --all-features
